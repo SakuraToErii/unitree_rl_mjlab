@@ -1,4 +1,4 @@
-"""Contracts for residual-effort velocity tasks."""
+"""Contracts for absolute-effort velocity tasks."""
 
 from __future__ import annotations
 
@@ -32,27 +32,11 @@ from src.assets.robots.unitree_g1.g1_constants import (
   ARMATURE_7520_14,
   ARMATURE_7520_22,
 )
-from src.tasks.effort.config.g1.action_cfg import (
+from src.tasks.effort.config.g1.g1_constants import (
   EFFORT_ACTION_CLIP,
   EFFORT_ACTION_LIMIT,
   EFFORT_ACTION_SCALE,
-  g1_effort_action_cfg,
-)
-from src.tasks.effort.config.g1.env_cfgs import (
-  unitree_g1_flat_env_cfg,
-  unitree_g1_flat_mha_env_cfg,
-  unitree_g1_flat_noimu_nojvel_nophase_env_cfg,
-  unitree_g1_flat_noimu_nojvel_nophase_mha_env_cfg,
-  unitree_g1_flat_noankle_nojvel_nophase_env_cfg,
-  unitree_g1_flat_noankle_nojvel_nophase_mha_env_cfg,
-  unitree_g1_rough_env_cfg,
-  unitree_g1_rough_mha_env_cfg,
-)
-from src.tasks.effort.config.g1.rl_cfg import (
-  unitree_g1_ppo_mha_runner_cfg,
-  unitree_g1_ppo_runner_cfg,
-)
-from src.tasks.effort.config.g1.robot_cfg import (
+  EFFORT_ACTION_SCALE_FRACTION,
   EFFORT_STANDING_JOINT_POSITION,
   EFFORT_STANDING_ROOT_HEIGHT,
   get_g1_effort_robot_cfg,
@@ -68,11 +52,11 @@ from src.tasks.effort.rl.runner import (
   is_metrics_iteration,
   metrics_log_hook,
 )
-from src.tasks.effort.zero_pd import EFFORT_ACTION_SCALE_FRACTION
 
+G1_FLAT_MLP = "Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-MLP-L1Pose-CmdCurr"
 G1_EFFORT_TASK_IDS = (
   "Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-MLP-L1Pose-CmdCurr-TerrainCurr",
-  "Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-MLP-L1Pose-CmdCurr",
+  G1_FLAT_MLP,
   "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr",
@@ -192,6 +176,13 @@ for task_id in sys.argv[1:]:
         rl_cfg = load_rl_cfg(task_id)
         actor_obs = cfg.observations["actor"]
         terms = set(actor_obs.terms)
+        if match["imu"] == "NoIMU":
+          self.assertEqual(tuple(actor_obs.terms), ("command", "joint_pos", "actions"))
+        elif match["jpos"] == "JPosNoAnkle":
+          self.assertEqual(
+            tuple(actor_obs.terms),
+            ("base_ang_vel", "projected_gravity", "command", "joint_pos", "actions"),
+          )
 
         assert cfg.scene.terrain is not None
         self.assertEqual(
@@ -312,7 +303,7 @@ for task_id in sys.argv[1:]:
   def test_absolute_effort_action_scales_by_fraction_and_clips_at_y1(self) -> None:
     robot = Entity(get_g1_effort_robot_cfg())
     joint_names = list(robot.joint_names)
-    action_cfg = g1_effort_action_cfg()
+    action_cfg = load_env_cfg(G1_FLAT_MLP).actions["joint_effort"]
     self.assertIsInstance(action_cfg, JointEffortActionCfg)
     self.assertEqual(action_cfg.scale, EFFORT_ACTION_SCALE)
     self.assertEqual(action_cfg.offset, 0.0)
@@ -355,7 +346,7 @@ for task_id in sys.argv[1:]:
     torch.testing.assert_close(action._processed_actions[0], expected_y1)
 
   def test_effort_export_metadata_uses_torque_action_contract(self) -> None:
-    env = ManagerBasedRlEnv(load_env_cfg("Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-MLP-L1Pose-CmdCurr"), device="cpu")
+    env = ManagerBasedRlEnv(load_env_cfg(G1_FLAT_MLP), device="cpu")
     try:
       with self.assertRaises(KeyError):
         get_base_metadata(env, "test-effort")
@@ -414,7 +405,7 @@ for task_id in sys.argv[1:]:
       env.close()
 
   def test_g1_effort_rewards_use_walkable_pose_split(self) -> None:
-    cfg = load_env_cfg("Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-MLP-L1Pose-CmdCurr")
+    cfg = load_env_cfg(G1_FLAT_MLP)
 
     self.assertNotIn("pose", cfg.rewards)
     self.assertIs(cfg.rewards["stand_still"].func, mdp.stand_still)
@@ -477,7 +468,7 @@ for task_id in sys.argv[1:]:
     env.num_envs = 2
     env.device = "cpu"
     env.scene = {"robot": robot}
-    action = g1_effort_action_cfg().build(env)
+    action = load_env_cfg(G1_FLAT_MLP).actions["joint_effort"].build(env)
     action_manager = _FakeActionManager(action)
     env.action_manager = action_manager
 
@@ -510,7 +501,7 @@ for task_id in sys.argv[1:]:
     action_env.num_envs = 2
     action_env.device = "cpu"
     action_env.scene = {"robot": robot}
-    action = g1_effort_action_cfg().build(action_env)
+    action = load_env_cfg(G1_FLAT_MLP).actions["joint_effort"].build(action_env)
     action_manager = _FakeActionManager(action)
     action_env.action_manager = action_manager
 
@@ -577,16 +568,11 @@ for task_id in sys.argv[1:]:
     )
 
   def test_mha_variants_only_add_observation_history(self) -> None:
-    pairs = (
-      (unitree_g1_rough_env_cfg(), unitree_g1_rough_mha_env_cfg()),
-      (unitree_g1_flat_env_cfg(), unitree_g1_flat_mha_env_cfg()),
-      (unitree_g1_flat_noimu_nojvel_nophase_env_cfg(), unitree_g1_flat_noimu_nojvel_nophase_mha_env_cfg()),
-      (
-        unitree_g1_flat_noankle_nojvel_nophase_env_cfg(),
-        unitree_g1_flat_noankle_nojvel_nophase_mha_env_cfg(),
-      ),
-    )
-    for base_cfg, mha_cfg in pairs:
+    for task_id in G1_EFFORT_TASK_IDS:
+      if "-TimeMHA-" not in task_id:
+        continue
+      base_cfg = load_env_cfg(task_id.replace("-TimeMHA-", "-MLP-"))
+      mha_cfg = load_env_cfg(task_id)
       self.assertEqual(base_cfg.rewards, mha_cfg.rewards)
       self.assertEqual(base_cfg.curriculum, mha_cfg.curriculum)
       self.assertEqual(
@@ -606,7 +592,7 @@ for task_id in sys.argv[1:]:
 
   def test_noimu_actor_keeps_joint_command_action_and_privileged_critic(self) -> None:
     cfg = load_env_cfg("Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr")
-    play_cfg = unitree_g1_flat_noimu_nojvel_nophase_env_cfg(play=True)
+    play_cfg = load_env_cfg("Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr", play=True)
 
     self.assertEqual(
       set(cfg.observations["actor"].terms),
@@ -649,7 +635,7 @@ for task_id in sys.argv[1:]:
     self,
   ) -> None:
     cfg = load_env_cfg("Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr")
-    play_cfg = unitree_g1_flat_noankle_nojvel_nophase_env_cfg(play=True)
+    play_cfg = load_env_cfg("Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr", play=True)
     mha_cfg = load_env_cfg("Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr")
 
     self.assertEqual(
@@ -677,7 +663,7 @@ for task_id in sys.argv[1:]:
     self.assertFalse(play_cfg.observations["actor"].enable_corruption)
     self.assertNotIn("asset_cfg", cfg.observations["critic"].terms["joint_pos"].params)
     self.assertNotIn("asset_cfg", cfg.observations["actor"].terms["actions"].params)
-    flat_cfg = unitree_g1_flat_env_cfg()
+    flat_cfg = load_env_cfg(G1_FLAT_MLP)
     self.assertEqual(cfg.curriculum, flat_cfg.curriculum)
     self.assertIn("command_vel", cfg.curriculum)
     self.assertEqual(play_cfg.curriculum, {})
@@ -806,8 +792,8 @@ for task_id in sys.argv[1:]:
       self.assertIn("nan_detection", cfg.terminations)
 
   def test_ppo_configs_use_effort_initialization_and_mha_model(self) -> None:
-    ppo_cfg = unitree_g1_ppo_runner_cfg()
-    mha_cfg = unitree_g1_ppo_mha_runner_cfg()
+    ppo_cfg = load_rl_cfg(G1_FLAT_MLP)
+    mha_cfg = load_rl_cfg(G1_FLAT_MLP.replace("-MLP-", "-TimeMHA-"))
     expected_distribution = {
       "class_name": "GaussianDistribution",
       "init_std": 1.0,

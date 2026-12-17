@@ -1,1 +1,1 @@
-"""Residual-effort velocity tracking environments for Unitree robots."""
+"""Absolute-effort velocity tracking tasks for Unitree robots."""

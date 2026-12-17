@@ -5,10 +5,6 @@ from dataclasses import replace
 from mjlab.actuator import BuiltinPositionActuatorCfg, IdealPdActuatorCfg
 from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 
-# Policy action 1.0 maps to this fraction of each motor's peak torque.
-# Clip stays at the full peak, so |action| = 1 / fraction saturates the motor.
-EFFORT_ACTION_SCALE_FRACTION = 0.25
-
 
 def zero_pd_actuators(
   actuators: tuple[BuiltinPositionActuatorCfg, ...],
@@ -56,4 +52,3 @@ def with_zero_pd(cfg: EntityCfg) -> EntityCfg:
       soft_joint_pos_limit_factor=cfg.articulation.soft_joint_pos_limit_factor,
     ),
   )
-

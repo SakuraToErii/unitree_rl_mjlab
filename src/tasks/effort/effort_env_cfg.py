@@ -64,7 +64,9 @@ def configure_foot_height_sensor(
   foot_height_term.params["asset_cfg"].preserve_order = True
 
 
-def make_effort_env_cfg() -> ManagerBasedRlEnvCfg:
+def make_effort_env_cfg(
+  *, history_length: int, flatten_actor_history: bool
+) -> ManagerBasedRlEnvCfg:
   """Create base effort-controlled velocity tracking task configuration."""
 
   ##
@@ -160,13 +162,14 @@ def make_effort_env_cfg() -> ManagerBasedRlEnvCfg:
       terms=actor_terms,
       concatenate_terms=True,
       enable_corruption=True,
-      history_length=5,
+      history_length=history_length,
+      flatten_history_dim=flatten_actor_history,
     ),
     "critic": ObservationGroupCfg(
       terms=critic_terms,
       concatenate_terms=True,
       enable_corruption=False,
-      history_length=5,
+      history_length=history_length,
     ),
   }
 
@@ -362,7 +365,7 @@ def make_effort_env_cfg() -> ManagerBasedRlEnvCfg:
     ),
     "foot_gait": RewardTermCfg(
       func=mdp.feet_gait,
-      weight=5.0,  # 保持，相位钟是主约束
+      weight=5.0,
       params={
         "period": 0.6,
         "offset": [0.0, 0.5],
@@ -377,7 +380,7 @@ def make_effort_env_cfg() -> ManagerBasedRlEnvCfg:
       weight=2.0,
       params={
         "sensor_name": "feet_ground_contact",
-        "threshold": 0.30,  # 不用改，这个值其实是歪打正着
+        "threshold": 0.30,
         "command_name": "twist",
         "command_threshold": 0.1,
       },
@@ -440,7 +443,12 @@ def make_effort_env_cfg() -> ManagerBasedRlEnvCfg:
       params={
         "command_name": "twist",
         "velocity_stages": [
-          {"step": 0, "lin_vel_x": (-0.5, 0.5), "lin_vel_y": (-0.5, 0.5), "ang_vel_z": (-1.0, 1.0)},
+          {
+            "step": 0,
+            "lin_vel_x": (-0.5, 0.5),
+            "lin_vel_y": (-0.5, 0.5),
+            "ang_vel_z": (-1.0, 1.0),
+          },
           {"step": 20000 * 24, "lin_vel_x": (-1.5, 1.5), "lin_vel_y": (-1.0, 1.0)},
           {"step": 30000 * 24, "lin_vel_x": (-2.0, 2.0)},
         ],
@@ -491,47 +499,3 @@ def make_effort_env_cfg() -> ManagerBasedRlEnvCfg:
     decimation=4,
     episode_length_s=20.0,
   )
-
-
-def enable_mha_history(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
-  """Retain mjlab's time axis for the actor and flatten critic history."""
-  actor_obs = cfg.observations["actor"]
-  actor_obs.history_length = 5
-  actor_obs.flatten_history_dim = False
-
-  critic_obs = cfg.observations["critic"]
-  critic_obs.history_length = 5
-  critic_obs.flatten_history_dim = True
-  return cfg
-
-
-def enable_current_frame_obs(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
-  """Give the actor and critic only the current observation frame."""
-  for group_name in ("actor", "critic"):
-    group = cfg.observations[group_name]
-    group.history_length = 1
-    group.flatten_history_dim = True
-  return cfg
-
-
-def disable_command_curriculum(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
-  """Sample velocity commands from the configured full ranges from step 0."""
-  cfg.curriculum.pop("command_vel", None)
-  return cfg
-
-
-_PARTIAL_ACTOR_DROP_TERMS = (
-  "base_ang_vel",
-  "projected_gravity",
-  "joint_vel",
-  "height_scan",
-  "phase",
-)
-
-
-def enable_partial_actor_obs(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
-  """Keep joint positions, command, and last action on the actor only."""
-  actor_obs = cfg.observations["actor"]
-  for term_name in _PARTIAL_ACTOR_DROP_TERMS:
-    actor_obs.terms.pop(term_name, None)
-  return cfg

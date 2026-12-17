@@ -1,4 +1,4 @@
-"""RL configuration for Unitree G1 residual-effort task."""
+"""RL configuration for Unitree G1 absolute-effort task."""
 
 from mjlab.rl import (
   RslRlModelCfg,
@@ -6,39 +6,27 @@ from mjlab.rl import (
   RslRlPpoAlgorithmCfg,
 )
 
-from src.tasks.effort.rl.ppo_cfg import (
+from src.tasks.effort.config.g1.env_cfgs import G1EffortTask
+from src.tasks.effort.rl.model_cfg import (
   ResidualMhaModelCfg,
   ResidualMlpModelCfg,
 )
 
-# Plant saturates at |action| = 4 (0.25×Y1). Cap σ so entropy cannot
-# inflate unused dimensions past that range. Do not clip actions.
-_EFFORT_DISTRIBUTION_CFG = {
-  "class_name": "GaussianDistribution",
-  "init_std": 1.0,
-  "std_type": "scalar",
-  "std_range": (1e-3, 2.0),
-}
 
-
-def _residual_actor_cfg(
-  actor_cfg_cls: type[ResidualMlpModelCfg],
-) -> ResidualMlpModelCfg:
-  """Create the residual actor shared by the MLP and MHA runners."""
-  return actor_cfg_cls(
-    hidden_dims=(512, 256, 128),
-    activation="elu",
-    obs_normalization=True,
-    distribution_cfg=dict(_EFFORT_DISTRIBUTION_CFG),
-  )
-
-
-def _effort_runner_cfg(
-  actor: RslRlModelCfg,
-  experiment_name: str,
-  max_iterations: int,
-) -> RslRlOnPolicyRunnerCfg:
-  """Assemble the PPO runner shared by every G1 effort actor."""
+def unitree_g1_ppo_runner_cfg(task: G1EffortTask) -> RslRlOnPolicyRunnerCfg:
+  """Use one checkpoint directory for each registered actor and observation layout."""
+  actor: ResidualMlpModelCfg
+  if task.encoder == "TimeMHA":
+    actor = ResidualMhaModelCfg(history_length=task.history_length)
+  else:
+    actor = ResidualMlpModelCfg()
+  actor.hidden_dims = (512, 256, 128)
+  actor.distribution_cfg = {
+    "class_name": "GaussianDistribution",
+    "init_std": 1.0,
+    "std_type": "scalar",
+    "std_range": (1e-3, 2.0),
+  }
   return RslRlOnPolicyRunnerCfg(
     actor=actor,
     critic=RslRlModelCfg(
@@ -61,22 +49,8 @@ def _effort_runner_cfg(
       max_grad_norm=1.0,
     ),
     logger="tensorboard",
-    experiment_name=experiment_name,
+    experiment_name=task.task_id.removeprefix("Unitree-").replace("-", "_").lower(),
     save_interval=100,
     num_steps_per_env=24,
-    max_iterations=max_iterations,
-  )
-
-
-def unitree_g1_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
-  """Create residual-effort PPO runner configuration for Unitree G1."""
-  return _effort_runner_cfg(
-    _residual_actor_cfg(ResidualMlpModelCfg), "g1_effort", 50_000
-  )
-
-
-def unitree_g1_ppo_mha_runner_cfg() -> RslRlOnPolicyRunnerCfg:
-  """Create residual-effort MHA PPO runner configuration for Unitree G1."""
-  return _effort_runner_cfg(
-    _residual_actor_cfg(ResidualMhaModelCfg), "g1_effort_mha", 10_000
+    max_iterations=10_000 if task.encoder == "TimeMHA" else 50_000,
   )

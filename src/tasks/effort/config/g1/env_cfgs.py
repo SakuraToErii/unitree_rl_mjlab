@@ -1,12 +1,11 @@
-"""Unitree G1 absolute-effort velocity environment configurations.
+"""G1 velocity tracking with absolute joint torques."""
 
-Variant names list how the actor differs from ``unitree_g1_flat_env_cfg``
-(``noimu``, ``noankle``, ``nojvel``, ``nophase``), then the history or encoder
-(``h1``, ``mha``) and curriculum (``nocurr``), in the same order as the task id.
-"""
+from dataclasses import dataclass
+from typing import Literal
 
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs import mdp as envs_mdp
+from mjlab.envs.mdp.actions import JointEffortActionCfg
 from mjlab.managers.event_manager import EventTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
@@ -18,20 +17,17 @@ from mjlab.sensor import (
 )
 
 import src.tasks.effort.mdp as mdp
-from src.tasks.effort.config.g1.action_cfg import g1_effort_action_cfg
-from src.tasks.effort.config.g1.robot_cfg import (
+from src.tasks.effort.config.g1.g1_constants import (
+  EFFORT_ACTION_CLIP,
+  EFFORT_ACTION_SCALE,
   EFFORT_STANDING_ROOT_HEIGHT,
   get_g1_effort_robot_cfg,
 )
-from src.tasks.effort.mdp.velocity_command import UniformVelocityCommandCfg
-from src.tasks.effort.velocity_env_cfg import (
+from src.tasks.effort.effort_env_cfg import (
   configure_foot_height_sensor,
-  disable_command_curriculum,
-  enable_current_frame_obs,
-  enable_mha_history,
-  enable_partial_actor_obs,
   make_effort_env_cfg,
 )
+from src.tasks.effort.mdp.velocity_command import UniformVelocityCommandCfg
 
 # Every controlled joint except the four ankles, for ankle-blind actors.
 _G1_NO_ANKLE_JOINT_NAMES = (
@@ -44,9 +40,45 @@ _G1_NO_ANKLE_JOINT_NAMES = (
 )
 
 
-def unitree_g1_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
+@dataclass(frozen=True, kw_only=True)
+class G1EffortTask:
+  """The observation and training choices encoded in a registered task ID."""
+
+  terrain: Literal["Flat", "Rough"] = "Flat"
+  actor_obs: Literal["full", "no_imu", "no_ankle"] = "full"
+  encoder: Literal["MLP", "TimeMHA"] = "MLP"
+  history_length: Literal[1, 5] = 5
+  command_curriculum: bool = True
+
+  def __post_init__(self) -> None:
+    if self.terrain == "Rough" and self.actor_obs != "full":
+      raise ValueError("Rough tasks require the full actor with height scan.")
+    if self.encoder == "TimeMHA" and self.history_length < 2:
+      raise ValueError("TimeMHA requires at least two observation frames.")
+
+  @property
+  def task_id(self) -> str:
+    observations = {
+      "full": "IMU-JPos-JVel-Phase",
+      "no_imu": "NoIMU-JPos-NoJVel-NoPhase",
+      "no_ankle": "IMU-JPosNoAnkle-NoJVel-NoPhase",
+    }[self.actor_obs]
+    scan = "-HeightScan" if self.terrain == "Rough" else ""
+    terrain_curriculum = "-TerrainCurr" if self.terrain == "Rough" else ""
+    command = "CmdCurr" if self.command_curriculum else "NoCurr"
+    return (
+      f"Unitree-G1-Effort-0PD-{self.terrain}-{observations}{scan}"
+      f"-H{self.history_length}-{self.encoder}-L1Pose-{command}{terrain_curriculum}"
+    )
+
+
+def unitree_g1_rough_env_cfg(
+  task: G1EffortTask, *, play: bool = False
+) -> ManagerBasedRlEnvCfg:
   """Create Unitree G1 rough terrain absolute-effort configuration."""
-  cfg = make_effort_env_cfg()
+  cfg = make_effort_env_cfg(
+    history_length=task.history_length, flatten_actor_history=task.encoder == "MLP"
+  )
 
   cfg.sim.mujoco.ccd_iterations = 500
   cfg.sim.contact_sensor_maxmatch = 500
@@ -95,17 +127,18 @@ def unitree_g1_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   if cfg.scene.terrain is not None and cfg.scene.terrain.terrain_generator is not None:
     cfg.scene.terrain.terrain_generator.curriculum = True
 
-  cfg.actions = {"joint_effort": g1_effort_action_cfg()}
+  action = cfg.actions["joint_effort"]
+  assert isinstance(action, JointEffortActionCfg)
+  action.scale = EFFORT_ACTION_SCALE.copy()
+  action.offset = 0.0
+  action.clip = EFFORT_ACTION_CLIP.copy()
 
-  # import from isaac lab
   cfg.rewards["joint_deviation_arms"].params["asset_cfg"].joint_names = (
     ".*_shoulder_.*_joint",
     ".*_elbow_joint",
     ".*_wrist_.*",
   )
-  cfg.rewards["joint_deviation_waists"].params["asset_cfg"].joint_names = (
-    "waist.*",
-  )
+  cfg.rewards["joint_deviation_waists"].params["asset_cfg"].joint_names = ("waist.*",)
   cfg.rewards["joint_deviation_legs"].params["asset_cfg"].joint_names = (
     ".*_hip_roll_joint",
     ".*_hip_yaw_joint",
@@ -131,7 +164,9 @@ def unitree_g1_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     params={"sensor_name": self_collision_cfg.name, "force_threshold": 10.0},
   )
 
-  # Apply play mode overrides.
+  if not task.command_curriculum:
+    del cfg.curriculum["command_vel"]
+
   if play:
     # Effectively infinite episode length.
     cfg.episode_length_s = int(1e9)
@@ -155,9 +190,11 @@ def unitree_g1_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   return cfg
 
 
-def unitree_g1_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
-  """Create Unitree G1 flat terrain residual-effort configuration."""
-  cfg = unitree_g1_rough_env_cfg(play=play)
+def unitree_g1_flat_env_cfg(
+  task: G1EffortTask, *, play: bool = False
+) -> ManagerBasedRlEnvCfg:
+  """Create Unitree G1 flat terrain absolute-effort configuration."""
+  cfg = unitree_g1_rough_env_cfg(task, play=play)
 
   cfg.sim.njmax = 300
   cfg.sim.mujoco.ccd_iterations = 50
@@ -171,7 +208,8 @@ def unitree_g1_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
   # Remove raycast sensor and height scan (no terrain to scan).
   cfg.scene.sensors = tuple(
-    s for s in (cfg.scene.sensors or ())
+    s
+    for s in (cfg.scene.sensors or ())
     if s.name not in ("terrain_scan", "foot_height_scan")
   )
   del cfg.observations["actor"].terms["height_scan"]
@@ -179,7 +217,18 @@ def unitree_g1_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   cfg.observations["critic"].terms["foot_height"].params.pop("sensor_name")
   cfg.rewards["foot_clearance"].params.pop("height_sensor_name")
 
-  # Disable terrain curriculum (not present in play mode since rough clears all).
+  actor = cfg.observations["actor"]
+  if task.actor_obs == "no_imu":
+    actor.terms = {
+      name: actor.terms[name] for name in ("command", "joint_pos", "actions")
+    }
+  elif task.actor_obs == "no_ankle":
+    names = ("base_ang_vel", "projected_gravity", "command", "joint_pos", "actions")
+    actor.terms = {name: actor.terms[name] for name in names}
+    actor.terms["joint_pos"].params["asset_cfg"] = SceneEntityCfg(
+      "robot", joint_names=_G1_NO_ANKLE_JOINT_NAMES
+    )
+
   cfg.curriculum.pop("terrain_levels", None)
 
   if play:
@@ -190,75 +239,3 @@ def unitree_g1_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     twist_cmd.ranges.ang_vel_z = (-0.5, 0.5)
 
   return cfg
-
-
-def unitree_g1_rough_mha_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
-  """Create the rough-terrain effort task with five-frame MHA history."""
-  return enable_mha_history(unitree_g1_rough_env_cfg(play=play))
-
-
-def unitree_g1_flat_mha_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
-  """Create the flat-terrain effort task with five-frame MHA history."""
-  return enable_mha_history(unitree_g1_flat_env_cfg(play=play))
-
-
-def unitree_g1_flat_noimu_nojvel_nophase_env_cfg(
-  play: bool = False,
-) -> ManagerBasedRlEnvCfg:
-  """Actor keeps joint positions, command, and last action only."""
-  return enable_partial_actor_obs(unitree_g1_flat_env_cfg(play=play))
-
-
-def unitree_g1_flat_noankle_nojvel_nophase_env_cfg(
-  play: bool = False,
-) -> ManagerBasedRlEnvCfg:
-  """Ankle-blind actor that keeps IMU and drops joint velocity and gait phase."""
-  cfg = unitree_g1_flat_env_cfg(play=play)
-  actor_obs = cfg.observations["actor"]
-  for term_name in ("joint_vel", "phase"):
-    actor_obs.terms.pop(term_name, None)
-  actor_obs.terms["joint_pos"].params["asset_cfg"] = SceneEntityCfg(
-    "robot", joint_names=_G1_NO_ANKLE_JOINT_NAMES
-  )
-  return cfg
-
-
-def unitree_g1_flat_noimu_nojvel_nophase_mha_env_cfg(
-  play: bool = False,
-) -> ManagerBasedRlEnvCfg:
-  """TimeMHA variant of the IMU-free joint-position actor."""
-  return enable_mha_history(unitree_g1_flat_noimu_nojvel_nophase_env_cfg(play=play))
-
-
-def unitree_g1_flat_noankle_nojvel_nophase_mha_env_cfg(
-  play: bool = False,
-) -> ManagerBasedRlEnvCfg:
-  """TimeMHA variant of the IMU ankle-blind actor."""
-  return enable_mha_history(unitree_g1_flat_noankle_nojvel_nophase_env_cfg(play=play))
-
-
-def unitree_g1_flat_noankle_nojvel_nophase_nocurr_env_cfg(
-  play: bool = False,
-) -> ManagerBasedRlEnvCfg:
-  """IMU ankle-blind actor with velocity commands at full range from step 0."""
-  return disable_command_curriculum(
-    unitree_g1_flat_noankle_nojvel_nophase_env_cfg(play=play)
-  )
-
-
-def unitree_g1_flat_noankle_nojvel_nophase_h1_nocurr_env_cfg(
-  play: bool = False,
-) -> ManagerBasedRlEnvCfg:
-  """Current-frame variant of the IMU ankle-blind no-curriculum task."""
-  return enable_current_frame_obs(
-    unitree_g1_flat_noankle_nojvel_nophase_nocurr_env_cfg(play=play)
-  )
-
-
-def unitree_g1_flat_noankle_nojvel_nophase_mha_nocurr_env_cfg(
-  play: bool = False,
-) -> ManagerBasedRlEnvCfg:
-  """TimeMHA variant of the IMU ankle-blind no-curriculum task."""
-  return disable_command_curriculum(
-    unitree_g1_flat_noankle_nojvel_nophase_mha_env_cfg(play=play)
-  )

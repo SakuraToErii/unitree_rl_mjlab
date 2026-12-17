@@ -1,99 +1,33 @@
-from src.tasks.effort.registration import register_effort_task
+from mjlab.tasks.registry import register_mjlab_task
 
-from .env_cfgs import (
+from src.tasks.effort.config.g1.env_cfgs import (
+  G1EffortTask,
   unitree_g1_flat_env_cfg,
-  unitree_g1_flat_mha_env_cfg,
-  unitree_g1_flat_noimu_nojvel_nophase_env_cfg,
-  unitree_g1_flat_noimu_nojvel_nophase_mha_env_cfg,
-  unitree_g1_flat_noankle_nojvel_nophase_env_cfg,
-  unitree_g1_flat_noankle_nojvel_nophase_h1_nocurr_env_cfg,
-  unitree_g1_flat_noankle_nojvel_nophase_nocurr_env_cfg,
-  unitree_g1_flat_noankle_nojvel_nophase_mha_env_cfg,
-  unitree_g1_flat_noankle_nojvel_nophase_mha_nocurr_env_cfg,
   unitree_g1_rough_env_cfg,
-  unitree_g1_rough_mha_env_cfg,
 )
-from .rl_cfg import (
-  unitree_g1_ppo_mha_runner_cfg,
-  unitree_g1_ppo_runner_cfg,
-)
+from src.tasks.effort.config.g1.rl_cfg import unitree_g1_ppo_runner_cfg
+from src.tasks.effort.rl.runner import EffortOnPolicyRunner
 
-register_effort_task(
-  task_id="Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-MLP-L1Pose-CmdCurr-TerrainCurr",
-  env_cfg=unitree_g1_rough_env_cfg(),
-  play_env_cfg=unitree_g1_rough_env_cfg(play=True),
-  rl_cfg=unitree_g1_ppo_runner_cfg(),
-)
-
-register_effort_task(
-  task_id="Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-MLP-L1Pose-CmdCurr",
-  env_cfg=unitree_g1_flat_env_cfg(),
-  play_env_cfg=unitree_g1_flat_env_cfg(play=True),
-  rl_cfg=unitree_g1_ppo_runner_cfg(),
-)
-
-register_effort_task(
-  task_id="Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
-  env_cfg=unitree_g1_flat_noimu_nojvel_nophase_env_cfg(),
-  play_env_cfg=unitree_g1_flat_noimu_nojvel_nophase_env_cfg(play=True),
-  rl_cfg=unitree_g1_ppo_runner_cfg(),
-)
-
-register_effort_task(
-  task_id="Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
-  env_cfg=unitree_g1_flat_noankle_nojvel_nophase_env_cfg(),
-  play_env_cfg=unitree_g1_flat_noankle_nojvel_nophase_env_cfg(play=True),
-  rl_cfg=unitree_g1_ppo_runner_cfg(),
-)
-
-_imu_mlp_no_curr_env_cfg = unitree_g1_flat_noankle_nojvel_nophase_nocurr_env_cfg()
-register_effort_task(
-  task_id="Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr",
-  env_cfg=_imu_mlp_no_curr_env_cfg,
-  play_env_cfg=unitree_g1_flat_noankle_nojvel_nophase_nocurr_env_cfg(play=True),
-  rl_cfg=unitree_g1_ppo_runner_cfg(),
-)
-
-_imu_mlp_h1_no_curr_env_cfg = unitree_g1_flat_noankle_nojvel_nophase_h1_nocurr_env_cfg()
-register_effort_task(
-  task_id="Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H1-MLP-L1Pose-NoCurr",
-  env_cfg=_imu_mlp_h1_no_curr_env_cfg,
-  play_env_cfg=unitree_g1_flat_noankle_nojvel_nophase_h1_nocurr_env_cfg(play=True),
-  rl_cfg=unitree_g1_ppo_runner_cfg(),
-)
-
-register_effort_task(
-  task_id="Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-TimeMHA-L1Pose-CmdCurr-TerrainCurr",
-  env_cfg=unitree_g1_rough_mha_env_cfg(),
-  play_env_cfg=unitree_g1_rough_mha_env_cfg(play=True),
-  rl_cfg=unitree_g1_ppo_mha_runner_cfg(),
-)
-
-register_effort_task(
-  task_id="Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-TimeMHA-L1Pose-CmdCurr",
-  env_cfg=unitree_g1_flat_mha_env_cfg(),
-  play_env_cfg=unitree_g1_flat_mha_env_cfg(play=True),
-  rl_cfg=unitree_g1_ppo_mha_runner_cfg(),
-)
-
-register_effort_task(
-  task_id="Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr",
-  env_cfg=unitree_g1_flat_noimu_nojvel_nophase_mha_env_cfg(),
-  play_env_cfg=unitree_g1_flat_noimu_nojvel_nophase_mha_env_cfg(play=True),
-  rl_cfg=unitree_g1_ppo_mha_runner_cfg(),
-)
-
-register_effort_task(
-  task_id="Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr",
-  env_cfg=unitree_g1_flat_noankle_nojvel_nophase_mha_env_cfg(),
-  play_env_cfg=unitree_g1_flat_noankle_nojvel_nophase_mha_env_cfg(play=True),
-  rl_cfg=unitree_g1_ppo_mha_runner_cfg(),
-)
-
-_imu_mha_no_curr_env_cfg = unitree_g1_flat_noankle_nojvel_nophase_mha_nocurr_env_cfg()
-register_effort_task(
-  task_id="Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-NoCurr",
-  env_cfg=_imu_mha_no_curr_env_cfg,
-  play_env_cfg=unitree_g1_flat_noankle_nojvel_nophase_mha_nocurr_env_cfg(play=True),
-  rl_cfg=unitree_g1_ppo_mha_runner_cfg(),
-)
+for task in (
+  G1EffortTask(terrain="Rough"),
+  G1EffortTask(),
+  G1EffortTask(actor_obs="no_imu"),
+  G1EffortTask(actor_obs="no_ankle"),
+  G1EffortTask(actor_obs="no_ankle", command_curriculum=False),
+  G1EffortTask(actor_obs="no_ankle", history_length=1, command_curriculum=False),
+  G1EffortTask(terrain="Rough", encoder="TimeMHA"),
+  G1EffortTask(encoder="TimeMHA"),
+  G1EffortTask(actor_obs="no_imu", encoder="TimeMHA"),
+  G1EffortTask(actor_obs="no_ankle", encoder="TimeMHA"),
+  G1EffortTask(actor_obs="no_ankle", encoder="TimeMHA", command_curriculum=False),
+):
+  make_env = (
+    unitree_g1_rough_env_cfg if task.terrain == "Rough" else unitree_g1_flat_env_cfg
+  )
+  register_mjlab_task(
+    task_id=task.task_id,
+    env_cfg=make_env(task),
+    play_env_cfg=make_env(task, play=True),
+    rl_cfg=unitree_g1_ppo_runner_cfg(task),
+    runner_cls=EffortOnPolicyRunner,
+  )
