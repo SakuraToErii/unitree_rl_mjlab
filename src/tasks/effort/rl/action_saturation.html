@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>G1 · 动作饱和分析</title>
+<style>
+:root{--blue:#2464c7;--red:#ce403b;--ink:#152942;--muted:#526981;--line:#dce4ed;
+  font:14px/1.55 system-ui,sans-serif;color:var(--ink);background:#f3f6fa;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}
+body{max-width:1580px;margin:auto;padding:32px clamp(12px,3vw,48px) 48px}
+header,.heading,.controls,.legend{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,.heading{justify-content:space-between}
+header{margin-bottom:22px}
+small{font-weight:700;letter-spacing:2px;color:#306568}
+h1,h2,p{margin:0}
+h1{font-size:29px;letter-spacing:.02em}
+h2{font-size:18px}
+h2 span{font:600 14px monospace;color:#39777d;margin-right:12px}
+section{background:white;border:1px solid var(--line);border-radius:14px;margin-top:16px;
+  padding:20px clamp(12px,2vw,28px);box-shadow:0 3px 10px #26395004}
+p,label,#meta,.legend{font-size:13px;color:var(--muted)}
+p{margin:6px 0 15px}
+select{font:inherit;font-weight:500;background:#f8fafc;color:var(--ink);padding:7px;border:1px solid #c9d5e2;
+  border-radius:6px;max-width:100%;margin-left:5px}
+.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;text-align:center;white-space:nowrap;font-size:13px}
+th,td{padding:10px 7px;border-bottom:1px solid #e7ecf2}
+th{background:#f6f8fb;color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left;max-width:220px;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+#dist tr>*:nth-child(5){border-right:3px solid var(--blue)}
+#dist tr>*:nth-child(9){border-right:3px solid var(--red)}
+.neg{color:var(--blue)}.pos{color:var(--red)}
+#bars{min-width:660px;margin-top:12px}
+#bars td:nth-child(3){width:42%}
+.track{display:flex;background:#f1f4f8;border-radius:4px;overflow:hidden;height:15px}
+.track i{width:50%;display:flex}
+.track i:first-child{justify-content:flex-end;border-right:1px solid white}
+.track b{background:var(--blue)}.track i+i b{background:var(--red)}
+.legend{justify-content:space-between;margin:15px 0}
+.scale{width:min(350px,100%);font:12px monospace}
+.gradient{height:10px;border-radius:3px;background:linear-gradient(90deg,#154599,#669ff2 25%,#fff,#f98276 75%,#a81d31);border:1px solid #dce4ed}
+.ticks{display:flex;justify-content:space-between;margin-top:4px}
+.grid{display:grid;gap:12px}
+.model{min-width:0}
+.model strong,.axis{display:block;height:32px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+  background:#f4f7fb;border-radius:5px;text-align:center;line-height:32px}
+.axis{text-align:left;padding-left:7px;font-size:12px;color:var(--muted)}
+button{display:block;height:22px;width:100%;white-space:nowrap;color:var(--ink);background:white;border:0;text-align:left;
+  font:12px ui-monospace,monospace;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#d8f2ee;color:#15665f;font-weight:bold}
+canvas{width:100%;display:block}
+#heat canvas{cursor:crosshair}
+#tip{position:fixed;pointer-events:none;background:#132940;color:white;padding:9px 12px;border-radius:7px;
+  font-size:12px;white-space:pre;z-index:2}
+#joint{max-width:72vw}
+</style>
+</head>
+<body>
+<header>
+  <div><small>UNITREE G1　/　0-PD EFFORT</small><h1>动作饱和分析</h1></div>
+  <div id="meta"></div>
+</header>
+<section>
+  <div class="heading">
+    <h2><span>01</span>有符号截断前超限比分布</h2>
+    <label>统计模式<select id="aggregate"><option value="">所有模式等权平均</option></select></label>
+  </div>
+  <p>r = τ_unclipped / Y1　·　每格为关节 × 步数的样本占比　
+    <b class="neg">−1.0（raw = −4.0）</b>　<b class="pos">+1.0（raw = +4.0）</b></p>
+  <div class="scroll"><table id="dist">
+    <thead><tr><th>模型</th><th>＜−10</th><th>[−10, −4)</th><th>[−4, −2)</th><th>[−2, −1]</th>
+    <th>(−1, −0.5)</th><th>[−0.5, 0)</th><th>[0, 0.5)</th><th>[0.5, 1)</th>
+    <th>[1, 2)</th><th>[2, 4)</th><th>[4, 10)</th><th>≥10</th></tr></thead><tbody></tbody>
+  </table></div>
+</section>
+<section>
+  <div class="heading"><h2><span>02</span>恰好到达边界</h2><label id="scope"></label></div>
+  <p>计入恰好触边和越界的动作。左右两侧共用同一刻度，中心为 0%。</p>
+  <div class="scroll"><table id="bars">
+    <thead><tr><th>模型</th><th class="neg">r ≤ −1</th><th id="range"></th>
+      <th class="pos">r ≥ +1</th><th>合计</th><th>≥1 关节超限步占比</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+</section>
+<section>
+  <div class="heading">
+    <h2><span>03</span>29 个动作分量 · 逐步回放</h2>
+    <div class="controls">
+      <label>回放模式<select id="mode"></select></label>
+      <label>视图<select id="view"><option value="ratio">超限比 r (τ/Y1)</option>
+        <option value="raw_action">原始输出 raw_action</option><option value="torque_nm">截断后力矩 Nm</option></select></label>
+    </div>
+  </div>
+  <div class="legend">
+    <div>悬停查看数值，点击关节行联动波形。<br><span id="units"></span></div>
+    <div class="scale"><div class="gradient"></div><div class="ticks" id="ticks"></div></div>
+  </div>
+  <div class="scroll"><div class="grid" id="heat"></div></div>
+</section>
+<section>
+  <div class="heading"><h2><span>04</span>归一化力矩 u ∈ [-1, +1]</h2>
+    <label>关节<select id="joint"></select></label></div>
+  <p id="caption"></p>
+  <div class="scroll"><div class="grid" id="wave"></div></div>
+</section>
+<div id="tip" hidden></div>
+<script id="report" type="application/json">{{REPORT}}</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const data = JSON.parse(byId("report").textContent);
+const {runs,steps} = data;
+const {joint_names:names,torque_limits:limits} = runs[0];
+const modes = Object.keys(runs[0].modes);
+const aggregate = byId("aggregate"), mode = byId("mode"), view = byId("view"), joint = byId("joint");
+const rowHeight = 22, height = names.length * rowHeight;
+byId("meta").textContent = [
+  runs.length+" 个模型", modes.length+" 种指令", steps+" 步 / 模式",
+  runs.every(r => ["zero","random"].includes(r.checkpoint)) ? "模拟动作" : data.stochastic ? "策略采样" : "策略均值", "种子 "+data.seed,
+  data.no_terminations ? "连续回放" : "终止后重置"
+].join("　·　");
+for (const key of modes) {
+  aggregate.add(new Option(key,key));
+  mode.add(new Option(key,key));
+}
+function modelName(node,run) {
+  const dummy = ["zero","random"].includes(run.checkpoint);
+  node.textContent = dummy && run.label!==run.checkpoint ? run.label+" · "+run.checkpoint : run.label;
+  node.title = [run.label,run.task_id,run.checkpoint].join("\n");
+}
+function statistics() {
+  const dist = byId("dist").tBodies[0], bars = byId("bars").tBodies[0];
+  dist.replaceChildren();
+  bars.replaceChildren();
+  byId("scope").textContent = aggregate.selectedOptions[0].text;
+  const stats = runs.map(run => aggregate.value ? run.modes[aggregate.value].summary : run.summary);
+  const max = Math.max(1,...stats.map(s => Math.ceil(Math.max(s.neg_sat_pct,s.pos_sat_pct))));
+  byId("range").textContent = max+"%　←　0　→　"+max+"%";
+  stats.forEach((s,i) => {
+    const row = dist.insertRow(), bar = bars.insertRow();
+    modelName(row.insertCell(),runs[i]);
+    modelName(bar.insertCell(),runs[i]);
+    s.bin_pct.forEach((v,j) => {
+      const cell = row.insertCell();
+      const rgb = j<4 ? "36,100,199" : j>=8 ? "206,64,59" : "51,144,135";
+      cell.style.backgroundColor = "rgba("+rgb+","+0.55*Math.sqrt(v/100)+")";
+      cell.textContent = v===0 ? "0" : v<0.1 ? "<0.1%" : v.toFixed(1)+"%";
+      cell.title = v.toFixed(5)+"%";
+    });
+    const percent = v => v>0 && v<0.01 ? "<0.01%" : v.toFixed(2)+"%";
+    const neg = bar.insertCell();
+    neg.className = "neg";
+    neg.textContent = percent(s.neg_sat_pct);
+    const track = document.createElement("div");
+    track.className = "track";
+    bar.insertCell().append(track);
+    for (const v of [s.neg_sat_pct,s.pos_sat_pct]) {
+      const side = document.createElement("i"), fill = document.createElement("b");
+      fill.style.width = 100*v/max+"%";
+      side.append(fill);
+      track.append(side);
+    }
+    const pos = bar.insertCell();
+    pos.className = "pos";
+    pos.textContent = percent(s.pos_sat_pct);
+    bar.insertCell().textContent = percent(s.total_sat_pct);
+    bar.insertCell().textContent = percent(s.any_sat_pct);
+  });
+}
+aggregate.onchange = statistics;
+const heat = byId("heat"), wave = byId("wave");
+const columns = "repeat("+runs.length+",minmax(310px,1fr))";
+heat.style.gridTemplateColumns = "302px "+columns;
+wave.style.gridTemplateColumns = columns;
+const axis = document.createElement("div"), title = document.createElement("div");
+title.className = "axis";
+title.textContent = "关节 · Y1";
+axis.append(title);
+heat.append(axis);
+const buttons = names.map((name,j) => {
+  const button = document.createElement("button");
+  button.textContent = name+" · "+limits[j]+" Nm";
+  joint.add(new Option(button.textContent,j));
+  button.onclick = () => {joint.selectedIndex = j; draw()};
+  axis.append(button);
+  return button;
+});
+function panel(parent,run) {
+  const column = document.createElement("div"), label = document.createElement("strong");
+  const canvas = document.createElement("canvas");
+  column.className = "model";
+  modelName(label,run);
+  canvas.setAttribute("aria-label",run.label);
+  column.append(label,canvas);
+  parent.append(column);
+  return canvas;
+}
+const tip = byId("tip");
+const maps = runs.map(run => {
+  const canvas = panel(heat,run);
+  canvas.onclick = e => {
+    if (e.offsetY < height) buttons[Math.floor(e.offsetY/rowHeight)].click();
+  };
+  canvas.onmousemove = e => {
+    const j = Math.floor(e.offsetY/rowHeight);
+    if (j>=names.length) {tip.hidden = true; return}
+    const t = Math.min(steps-1, Math.floor(e.offsetX/canvas.clientWidth*steps));
+    const d = run.modes[mode.value];
+    tip.textContent = names[j]+" · "+(t+1)+" / "+steps+"\n"+
+      "r "+d.ratio[t][j].toFixed(3)+"　raw "+d.raw_action[t][j].toFixed(3)+
+      "　"+d.torque_nm[t][j].toFixed(2)+" Nm";
+    tip.hidden = false;
+    tip.style.left = Math.max(0,Math.min(innerWidth-tip.offsetWidth-8,e.clientX+12))+"px";
+    tip.style.top = Math.min(innerHeight-tip.offsetHeight-8,e.clientY+14)+"px";
+  };
+  canvas.onmouseleave = () => {tip.hidden = true};
+  return canvas;
+});
+const plots = runs.map(run => panel(wave,run));
+function context(canvas,h) {
+  const scale = window.devicePixelRatio || 1;
+  canvas.style.height = h+"px";
+  canvas.width = canvas.clientWidth*scale;
+  canvas.height = h*scale;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(scale,scale);
+  ctx.font = "12px system-ui";
+  return ctx;
+}
+function timeAxis(ctx,w,y,left=0) {
+  ctx.fillStyle = "#526981";
+  ctx.textAlign = "left";
+  ctx.fillText("1",left,y);
+  if (steps>2) {
+    ctx.textAlign = "center";
+    ctx.fillText("步 "+Math.ceil(steps/2), (left+w)/2,y);
+  }
+  ctx.textAlign = "right";
+  if (steps>1) ctx.fillText(steps,w,y);
+}
+function color(r) {
+  const stops = r<0 ? [[255,255,255],[102,159,242],[21,69,153]]
+                    : [[255,255,255],[249,130,118],[168,29,49]];
+  const x = Math.min(2,Math.abs(r)), k = x>=1 ? 1 : 0;
+  return "rgb("+stops[k].map((c,i) => Math.round(c+(stops[k+1][i]-c)*(x-k))).join(",")+")";
+}
+function drawMap(canvas,d,jointIndex) {
+  const ctx = context(canvas,height+24), w = canvas.clientWidth;
+  d[view.value].forEach((row,t) => {
+    const x = t*w/steps;
+    row.forEach((v,j) => {
+      const r = view.value==="raw_action" ? v/4 : view.value==="torque_nm" ? v/limits[j] : v;
+      ctx.fillStyle = color(r);
+      ctx.fillRect(Math.floor(x),j*rowHeight,Math.ceil((t+1)*w/steps)-Math.floor(x),rowHeight-1);
+    });
+  });
+  ctx.strokeStyle = "#00635b";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1,jointIndex*rowHeight+1,w-2,rowHeight-2);
+  timeAxis(ctx,w,height+17);
+}
+function drawWave(canvas,d,j) {
+  const ctx = context(canvas,200), w = canvas.clientWidth-6, left = 28;
+  const y = u => 94-u*74;
+  for (const u of [-1,-0.5,0,0.5,1]) {
+    ctx.fillStyle = u===1 ? "#ce403b" : u===-1 ? "#2464c7" : "#cbd6e3";
+    ctx.fillRect(left,y(u),w-left,Math.abs(u)===1 ? 2 : 1);
+    if (Number.isInteger(u)) {
+      ctx.textAlign = "right";
+      ctx.fillStyle = u===0 ? "#526981" : ctx.fillStyle;
+      ctx.fillText(u>0 ? "+1" : u,left-6,y(u)+4);
+    }
+  }
+  ctx.strokeStyle = "#172f45";
+  ctx.lineWidth = 1.7;
+  ctx.beginPath();
+  d.clipped_ratio.forEach((row,t) => {
+    const x = left+t*(w-left)/Math.max(1,steps-1);
+    ctx.lineTo(x,y(row[j]));
+    if (steps===1) ctx.arc(x,y(row[j]),2,0,2*Math.PI);
+  });
+  ctx.stroke();
+  timeAxis(ctx,w,190,left);
+}
+function draw() {
+  const j = joint.selectedIndex;
+  buttons.forEach((b,i) => b.setAttribute("aria-pressed",i===j));
+  const raw = view.value==="raw_action", torque = view.value==="torque_nm";
+  const ticks = raw ? ["≤−8","−4","0","+4","≥+8"] : ["≤−2","−1.0","0","+1.0","≥+2"];
+  byId("ticks").replaceChildren(...ticks.map(t => {
+    const el = document.createElement("span");
+    el.textContent = t;
+    return el;
+  }));
+  byId("units").textContent = raw ? "raw = ±4 触边" :
+    torque ? "悬停显示 Nm，颜色按各关节 u = τ / Y1 归一化" : "r = ±1 触边，|r| ≥ 2 显示最深色";
+  byId("caption").textContent = mode.value+"　·　(vx, vy, ωz) = ("+
+    runs[0].modes[mode.value].command.join(", ")+")　·　u = clip(r, −1, +1)";
+  runs.forEach((run,i) => {
+    const d = run.modes[mode.value];
+    drawMap(maps[i],d,j);
+    drawWave(plots[i],d,j);
+  });
+}
+joint.onchange = mode.onchange = view.onchange = window.onresize = draw;
+statistics();
+draw();
+</script>
+</body>
+</html>

@@ -191,6 +191,16 @@ def make_effort_env_cfg(
   ##
 
   metrics = {
+    "action_saturation_rate": MetricsTermCfg(func=mdp.action_saturation_rate),
+    "action_saturation_neg_rate": MetricsTermCfg(func=mdp.action_saturation_neg_rate),
+    "action_saturation_pos_rate": MetricsTermCfg(func=mdp.action_saturation_pos_rate),
+    "action_any_saturated": MetricsTermCfg(func=mdp.action_any_saturated),
+    "action_preclip_ratio_abs_mean": MetricsTermCfg(
+      func=mdp.action_preclip_ratio_abs_mean
+    ),
+    "action_preclip_ratio_abs_max": MetricsTermCfg(
+      func=mdp.action_preclip_ratio_abs_max, reduce="max"
+    ),
     "mean_action_acc": MetricsTermCfg(
       func=mdp.mean_action_acc,
     ),

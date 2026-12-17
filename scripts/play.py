@@ -8,7 +8,6 @@ from typing import Literal
 
 import torch
 import tyro
-import yaml
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg, load_runner_cls
@@ -17,6 +16,7 @@ from mjlab.utils.torch import configure_torch_backends
 from mjlab.utils.wrappers import VideoRecorder
 from mjlab.viewer import NativeMujocoViewer, ViserPlayViewer
 
+from src.agent_config import load_saved_agent_config
 from src.tasks.tracking.mdp import MotionCommandCfg
 from src.tasks.tracking.rl import MotionTrackingOnPolicyRunner
 
@@ -47,36 +47,6 @@ class PlayConfig:
 
   # Internal flag used by demo script.
   _demo_mode: tyro.conf.Suppress[bool] = False
-
-
-def load_saved_agent_config(checkpoint: Path, defaults: dict) -> dict:
-  """Restore the network and action clipping used to train this checkpoint."""
-  config_path = checkpoint.parent / "params" / "agent.yaml"
-  if not config_path.is_file():
-    return defaults
-
-  # mjlab.dump_yaml emits tuples. Allow only that tag in addition to safe YAML.
-  class ConfigLoader(yaml.SafeLoader):
-    pass
-
-  ConfigLoader.add_constructor(
-    "tag:yaml.org,2002:python/tuple",
-    lambda loader, node: tuple(loader.construct_sequence(node)),
-  )
-  saved = yaml.load(config_path.read_text(), Loader=ConfigLoader)
-  if not isinstance(saved, dict):
-    raise ValueError(f"Invalid agent configuration: {config_path}")
-
-  def merge(base: dict, overrides: dict) -> dict:
-    result = base.copy()
-    for key, value in overrides.items():
-      if isinstance(value, dict) and isinstance(result.get(key), dict):
-        result[key] = merge(result[key], value)
-      else:
-        result[key] = value
-    return result
-
-  return merge(defaults, saved)
 
 
 def run_play(task_id: str, cfg: PlayConfig):

@@ -22,6 +22,7 @@ include = ["src*"]
 
 [tool.setuptools.package-data]
 src = [
+    "tasks/effort/rl/action_saturation.html",
     "assets/**/*.csv",
     "assets/**/*.obj",
     "assets/**/*.stl",
