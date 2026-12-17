@@ -15,7 +15,6 @@ from tensordict import TensorDict
 
 
 def _initialize_output_layer(module: nn.Module, gain: float) -> None:
-  """Initialize the final linear layer for small initial torque commands."""
   linear_layers = [layer for layer in module.modules() if isinstance(layer, nn.Linear)]
   if not linear_layers:
     raise ValueError("The policy head must contain an nn.Linear output layer.")

@@ -114,7 +114,6 @@ class _FakeActionManager:
 
 class EffortTaskTest(unittest.TestCase):
   def test_effort_loads_without_sibling_tasks(self) -> None:
-    """Register and load every effort configuration with only its own task package."""
     src = Path(__file__).resolve().parents[1] / "src"
     with tempfile.TemporaryDirectory() as tmp:
       root = Path(tmp) / "src"

@@ -262,7 +262,7 @@ def feet_air_time(
   )[0]
   error = torch.abs(mode_time - threshold)
   reward = torch.clamp(threshold - error, min=0.0)
-  reward = reward / threshold  # Normalize the peak reward to one.
+  reward = reward / threshold
   if command_name is not None:
     command = env.command_manager.get_command(command_name)
     if command is not None:
