@@ -957,6 +957,10 @@ for task_id in sys.argv[1:]:
     self.assertEqual(chrono_cfg.save_interval, 1000)
     self.assertEqual(ppo_cfg.seed, 3407)
     self.assertEqual(chrono_cfg.seed, 3407)
+    self.assertIsNone(ppo_cfg.torch_compile_mode)
+    self.assertEqual(chrono_cfg.torch_compile_mode, "auto")
+    self.assertFalse(ppo_cfg.amp_bf16)
+    self.assertFalse(chrono_cfg.amp_bf16)
     self.assertEqual(load_env_cfg(G1_FLAT_MLP).scene.num_envs, 4096)
     self.assertEqual(load_env_cfg(G1_FLAT_MLP, play=True).scene.num_envs, 1)
 
@@ -1092,6 +1096,7 @@ for task_id in sys.argv[1:]:
         rl_cfg.num_steps_per_env = 4
         rl_cfg.algorithm.num_learning_epochs = 1
         rl_cfg.algorithm.num_mini_batches = 2
+        rl_cfg.amp_bf16 = True
         env = ManagerBasedRlEnv(cfg, device="cpu")
         self.addCleanup(env.close)
         runner = EffortOnPolicyRunner(
@@ -1099,7 +1104,10 @@ for task_id in sys.argv[1:]:
         )
         actor, critic = runner.alg.get_policy(), runner.alg.critic
         self.assertIsInstance(actor, ChronoActorModel)
+        self.assertTrue(actor.amp_bf16)
         self.assertIs(type(critic), MLPModel if privileged else ChronoCriticModel)
+        if not privileged:
+          self.assertTrue(critic.amp_bf16)
         obs = runner.env.get_observations()
         self.assertEqual(obs["actor"].shape, (2, 6, 34))
         self.assertEqual(obs["actions"].shape, (2, 6, 29))

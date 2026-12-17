@@ -24,7 +24,17 @@ class EffortOnPolicyRunner(MjlabOnPolicyRunner):
     log_dir: str | None = None,
     device: str = "cpu",
   ) -> None:
-    super().__init__(env, train_cfg, log_dir, device)
+    resolved_cfg = dict(train_cfg)
+    if resolved_cfg.get("torch_compile_mode") == "auto":
+      resolved_cfg["torch_compile_mode"] = (
+        "default" if str(device).startswith("cuda") else None
+      )
+    if resolved_cfg.get("amp_bf16"):
+      for key in ("actor", "critic"):
+        model_cfg = resolved_cfg.get(key)
+        if isinstance(model_cfg, dict) and "amp_bf16" in model_cfg:
+          resolved_cfg[key] = {**model_cfg, "amp_bf16": True}
+    super().__init__(env, resolved_cfg, log_dir, device)
     if log_dir and not self.logger.disable_logs:
       self.logger = EffortLogger(
         log_dir=log_dir,

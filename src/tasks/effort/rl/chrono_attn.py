@@ -8,7 +8,8 @@ from torch.nn import functional as F
 
 
 def avg_l1(x: torch.Tensor) -> torch.Tensor:
-  return x / x.abs().mean(dim=-1, keepdim=True).clamp_min(1e-8)
+  y = x.float()
+  return (y / y.abs().mean(dim=-1, keepdim=True).clamp_min(1e-8)).to(dtype=x.dtype)
 
 
 class _HeadRMSNorm(nn.Module):
@@ -19,7 +20,9 @@ class _HeadRMSNorm(nn.Module):
     self.weight = nn.Parameter(torch.ones(head_dim))
 
   def forward(self, x: torch.Tensor) -> torch.Tensor:
-    return x * torch.rsqrt(x.square().mean(dim=-1, keepdim=True) + 1e-5) * self.weight
+    y = x.float()
+    normed = y * torch.rsqrt(y.square().mean(dim=-1, keepdim=True) + 1e-5)
+    return (normed * self.weight.float()).to(dtype=x.dtype)
 
 
 def initial_decay_raw(num_heads: int, past_length: int) -> torch.Tensor:
@@ -63,8 +66,9 @@ class _Attention(nn.Module):
   ) -> torch.Tensor:
     query = self.q_norm(self._heads(q))
     key = self.k_norm(self._heads(k))
+    value = self._heads(v).to(dtype=query.dtype)
     output = F.scaled_dot_product_attention(
-      query, key, self._heads(v), attn_mask=bias.to(dtype=query.dtype)
+      query, key, value, attn_mask=bias.to(dtype=query.dtype)
     )
     return self.out_proj(output.transpose(1, 2).flatten(2))
 

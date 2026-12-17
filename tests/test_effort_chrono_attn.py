@@ -40,6 +40,7 @@ def _policy(
     encoder_hidden_dim=cfg.encoder_hidden_dim,
     token_hidden_dim=cfg.token_hidden_dim,
     num_heads=cfg.num_heads,
+    amp_bf16=cfg.amp_bf16,
   )
 
 
@@ -57,6 +58,7 @@ def _critic(obs: TensorDict, cfg: ChronoCriticModelCfg) -> ChronoCriticModel:
     encoder_hidden_dim=cfg.encoder_hidden_dim,
     token_hidden_dim=cfg.token_hidden_dim,
     num_heads=cfg.num_heads,
+    amp_bf16=cfg.amp_bf16,
   )
 
 
@@ -524,3 +526,46 @@ def test_chrono_attn_diagnostics_and_effort_logger_scalars() -> None:
     assert key in logged
     assert logged[key][0] == pytest.approx(value, abs=1e-6)
     assert logged[key][1] == 7
+
+
+def test_chrono_attn_bf16_amp_dtypes_gradients_and_compile_graph() -> None:
+  with torch.random.fork_rng(devices=[]):
+    torch.manual_seed(31)
+    sequence = torch.randn(4, 6, 9)
+    obs = _observations(sequence)
+    actor = _policy(obs, ChronoActorModelCfg(history_length=6, amp_bf16=True))
+    critic = _critic(
+      obs, ChronoCriticModelCfg(history_length=6, obs_normalization=True, amp_bf16=True)
+    )
+
+  # Inside BF16 autocast, QK-RMSNorm and avg_l1 preserve BF16 dtype so SDPA gets
+  # matching Q/K/V/bias dtypes without mixed-precision errors on CUDA.
+  with torch.amp.autocast("cpu", dtype=torch.bfloat16):
+    q, k, v = actor.encoder.temporal.qkv_proj(
+      actor.encoder.token(sequence[:, :-1])
+    ).chunk(3, dim=-1)
+    assert actor.encoder.temporal.q_norm(actor.encoder.temporal._heads(q)).dtype is (
+      torch.bfloat16
+    )
+    assert actor.encoder.temporal._heads(v).dtype is torch.bfloat16
+    assert avg_l1(q).dtype is torch.bfloat16
+
+  # Zero Dynamo graph breaks for both actor and critic with BF16 autocast enabled.
+  assert (
+    torch._dynamo.explain(actor)(obs, stochastic_output=True).graph_break_count == 0
+  )
+  assert torch._dynamo.explain(critic)(obs).graph_break_count == 0
+
+  # Public outputs stay FP32 for distribution math and PPO loss stability.
+  actions = actor(obs, stochastic_output=True)
+  values = critic(obs)
+  assert actions.dtype is torch.float32
+  assert values.dtype is torch.float32
+  (-actor.get_output_log_prob(actions).mean() + values.square().mean()).backward()
+  for model in (actor, critic):
+    for name, parameter in model.named_parameters():
+      grad = parameter.grad
+      assert grad is not None and grad.dtype is torch.float32, name
+      assert torch.isfinite(grad).all() and grad.abs().max() > 0, name
+      if "decay_" in name or "_norm.weight" in name:
+        assert (grad != 0).all(), name

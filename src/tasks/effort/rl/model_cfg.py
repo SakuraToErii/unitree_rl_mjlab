@@ -1,8 +1,9 @@
 """Actor and critic settings for absolute-effort policies."""
 
 from dataclasses import dataclass
+from typing import Literal
 
-from mjlab.rl import RslRlModelCfg
+from mjlab.rl import RslRlModelCfg, RslRlOnPolicyRunnerCfg
 
 
 @dataclass
@@ -23,6 +24,7 @@ class _ChronoEncoderCfg:
   encoder_hidden_dim: int = 128
   token_hidden_dim: int = 256
   num_heads: int = 8
+  amp_bf16: bool = False
 
   def __post_init__(self) -> None:
     validate_chrono_config(
@@ -46,6 +48,16 @@ class ChronoCriticModelCfg(_ChronoEncoderCfg, RslRlModelCfg):
   """ChronoAttn state value model with the standard PPO head."""
 
   class_name: str = "src.tasks.effort.rl.models:ChronoCriticModel"
+
+
+@dataclass
+class EffortOnPolicyRunnerCfg(RslRlOnPolicyRunnerCfg):
+  """Runner config exposing optional torch.compile and BF16 AMP."""
+
+  torch_compile_mode: (
+    Literal["auto", "default", "max-autotune-no-cudagraphs"] | None
+  ) = None
+  amp_bf16: bool = False
 
 
 def validate_chrono_config(

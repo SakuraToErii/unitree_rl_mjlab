@@ -2,7 +2,6 @@
 
 from mjlab.rl import (
   RslRlModelCfg,
-  RslRlOnPolicyRunnerCfg,
   RslRlPpoAlgorithmCfg,
 )
 
@@ -10,11 +9,12 @@ from src.tasks.effort.config.g1.env_cfgs import G1EffortTask
 from src.tasks.effort.rl.model_cfg import (
   ChronoActorModelCfg,
   ChronoCriticModelCfg,
+  EffortOnPolicyRunnerCfg,
   ResidualMlpModelCfg,
 )
 
 
-def unitree_g1_ppo_runner_cfg(task: G1EffortTask) -> RslRlOnPolicyRunnerCfg:
+def unitree_g1_ppo_runner_cfg(task: G1EffortTask) -> EffortOnPolicyRunnerCfg:
   """Use one checkpoint directory for each registered actor and critic layout."""
   assert task.history_length is not None
   actor: ResidualMlpModelCfg
@@ -42,10 +42,12 @@ def unitree_g1_ppo_runner_cfg(task: G1EffortTask) -> RslRlOnPolicyRunnerCfg:
     "actor": actor_groups,
     "critic": ("critic",) if task.privileged_critic else actor_groups,
   }
-  return RslRlOnPolicyRunnerCfg(
+  return EffortOnPolicyRunnerCfg(
     actor=actor,
     critic=critic,
     obs_groups=obs_groups,
+    torch_compile_mode="auto" if task.encoder == "ChronoAttn" else None,
+    amp_bf16=False,
     algorithm=RslRlPpoAlgorithmCfg(
       value_loss_coef=1.0,
       use_clipped_value_loss=True,

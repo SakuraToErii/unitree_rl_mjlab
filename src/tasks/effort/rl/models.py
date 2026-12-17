@@ -8,6 +8,7 @@ import torch
 import torch.nn as nn
 from rsl_rl.models import MLPModel
 from rsl_rl.modules import EmpiricalNormalization, HiddenState
+from rsl_rl.utils import unpad_trajectories
 from tensordict import TensorDict
 
 from src.tasks.effort.rl.chrono_attn import ChronoEncoder
@@ -73,6 +74,7 @@ class _ChronoModel(MLPModel):
     encoder_hidden_dim: int,
     token_hidden_dim: int,
     action_obs_group: str = "actions",
+    amp_bf16: bool = False,
   ) -> None:
     validate_chrono_config(
       history_length, encoder_hidden_dim, token_hidden_dim, num_heads, action_obs_group
@@ -80,6 +82,7 @@ class _ChronoModel(MLPModel):
     self.action_obs_group = action_obs_group
     self.history_length = history_length
     self.encoder_hidden_dim = encoder_hidden_dim
+    self.amp_bf16 = amp_bf16
     super().__init__(
       obs=obs,
       obs_groups=obs_groups,
@@ -100,6 +103,32 @@ class _ChronoModel(MLPModel):
       num_heads=num_heads,
       critic=self._critic,
     )
+
+  def forward(
+    self,
+    obs: TensorDict,
+    masks: torch.Tensor | None = None,
+    hidden_state: HiddenState = None,
+    stochastic_output: bool = False,
+  ) -> torch.Tensor:
+    if not self.amp_bf16:
+      return super().forward(obs, masks, hidden_state, stochastic_output)
+    obs = (
+      unpad_trajectories(obs, masks)
+      if masks is not None and not self.is_recurrent
+      else obs
+    )
+    # Keep obs normalization, distribution math, and PPO losses in FP32.
+    sequence = self.obs_normalizer(self._sequence(obs))
+    with torch.amp.autocast(device_type=sequence.device.type, dtype=torch.bfloat16):
+      mlp_output = self.mlp(self.encoder(sequence))
+    mlp_output = mlp_output.float()
+    if self.distribution is not None:
+      if stochastic_output:
+        self.distribution.update(mlp_output)
+        return self.distribution.sample()
+      return self.distribution.deterministic_output(mlp_output)
+    return mlp_output
 
   def get_latent(
     self,
@@ -204,6 +233,7 @@ class ChronoActorModel(_ChronoModel):
     encoder_hidden_dim: int,
     token_hidden_dim: int,
     action_obs_group: str = "actions",
+    amp_bf16: bool = False,
   ) -> None:
     super().__init__(
       obs,
@@ -219,6 +249,7 @@ class ChronoActorModel(_ChronoModel):
       encoder_hidden_dim=encoder_hidden_dim,
       token_hidden_dim=token_hidden_dim,
       action_obs_group=action_obs_group,
+      amp_bf16=amp_bf16,
     )
     _initialize_output_layer(self.mlp, output_gain)
 
