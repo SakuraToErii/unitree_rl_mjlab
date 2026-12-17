@@ -430,7 +430,9 @@ for task_id in sys.argv[1:]:
     torch.testing.assert_close(action._processed_actions[0], expected_y1)
 
   def test_effort_export_metadata_uses_torque_action_contract(self) -> None:
-    env = ManagerBasedRlEnv(load_env_cfg(G1_FLAT_MLP), device="cpu")
+    cfg = load_env_cfg(G1_FLAT_MLP)
+    cfg.scene.num_envs = 1
+    env = ManagerBasedRlEnv(cfg, device="cpu")
     try:
       with self.assertRaises(KeyError):
         get_base_metadata(env, "test-effort")
@@ -950,7 +952,13 @@ for task_id in sys.argv[1:]:
     self.assertEqual(ppo_cfg.algorithm.entropy_coef, 0.001)
     self.assertEqual(chrono_cfg.algorithm.entropy_coef, 0.001)
     self.assertEqual(ppo_cfg.max_iterations, 50_000)
-    self.assertEqual(chrono_cfg.max_iterations, 10_000)
+    self.assertEqual(chrono_cfg.max_iterations, 50_000)
+    self.assertEqual(ppo_cfg.save_interval, 1000)
+    self.assertEqual(chrono_cfg.save_interval, 1000)
+    self.assertEqual(ppo_cfg.seed, 3407)
+    self.assertEqual(chrono_cfg.seed, 3407)
+    self.assertEqual(load_env_cfg(G1_FLAT_MLP).scene.num_envs, 4096)
+    self.assertEqual(load_env_cfg(G1_FLAT_MLP, play=True).scene.num_envs, 1)
 
     serialized_chrono_cfg = asdict(chrono_cfg)
     self.assertEqual(serialized_chrono_cfg["actor"]["history_length"], 6)

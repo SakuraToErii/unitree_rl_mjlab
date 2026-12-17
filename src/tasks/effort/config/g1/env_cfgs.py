@@ -86,6 +86,7 @@ def _g1_base_env_cfg(task: G1EffortTask, *, play: bool) -> ManagerBasedRlEnvCfg:
   cfg = make_effort_env_cfg(
     history_length=task.history_length, flatten_actor_history=task.encoder == "MLP"
   )
+  cfg.scene.num_envs = 1 if play else 4096
 
   cfg.sim.mujoco.ccd_iterations = 500
   cfg.sim.contact_sensor_maxmatch = 500

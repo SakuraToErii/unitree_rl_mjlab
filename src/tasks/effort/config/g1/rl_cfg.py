@@ -60,9 +60,10 @@ def unitree_g1_ppo_runner_cfg(task: G1EffortTask) -> RslRlOnPolicyRunnerCfg:
       desired_kl=0.01,
       max_grad_norm=1.0,
     ),
+    seed=3407,
     logger="tensorboard",
     experiment_name=task.task_id.removeprefix("Unitree-").replace("-", "_").lower(),
-    save_interval=100,
+    save_interval=1000,
     num_steps_per_env=24,
-    max_iterations=10_000 if task.encoder == "ChronoAttn" else 50_000,
+    max_iterations=50_000,
   )
