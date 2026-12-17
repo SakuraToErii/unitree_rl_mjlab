@@ -72,10 +72,7 @@ class G1EffortTask:
     )
 
 
-def unitree_g1_rough_env_cfg(
-  task: G1EffortTask, *, play: bool = False
-) -> ManagerBasedRlEnvCfg:
-  """Create Unitree G1 rough terrain absolute-effort configuration."""
+def _g1_base_env_cfg(task: G1EffortTask, *, play: bool) -> ManagerBasedRlEnvCfg:
   cfg = make_effort_env_cfg(
     history_length=task.history_length, flatten_actor_history=task.encoder == "MLP"
   )
@@ -190,11 +187,22 @@ def unitree_g1_rough_env_cfg(
   return cfg
 
 
+def unitree_g1_rough_env_cfg(
+  task: G1EffortTask, *, play: bool = False
+) -> ManagerBasedRlEnvCfg:
+  """Create Unitree G1 rough terrain absolute-effort configuration."""
+  if task.terrain != "Rough":
+    raise ValueError(f"Expected a Rough task, received {task.task_id}.")
+  return _g1_base_env_cfg(task, play=play)
+
+
 def unitree_g1_flat_env_cfg(
   task: G1EffortTask, *, play: bool = False
 ) -> ManagerBasedRlEnvCfg:
   """Create Unitree G1 flat terrain absolute-effort configuration."""
-  cfg = unitree_g1_rough_env_cfg(task, play=play)
+  if task.terrain != "Flat":
+    raise ValueError(f"Expected a Flat task, received {task.task_id}.")
+  cfg = _g1_base_env_cfg(task, play=play)
 
   cfg.sim.njmax = 300
   cfg.sim.mujoco.ccd_iterations = 50

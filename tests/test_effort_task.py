@@ -32,6 +32,11 @@ from src.assets.robots.unitree_g1.g1_constants import (
   ARMATURE_7520_14,
   ARMATURE_7520_22,
 )
+from src.tasks.effort.config.g1.env_cfgs import (
+  G1EffortTask,
+  unitree_g1_flat_env_cfg,
+  unitree_g1_rough_env_cfg,
+)
 from src.tasks.effort.config.g1.g1_constants import (
   EFFORT_ACTION_CLIP,
   EFFORT_ACTION_LIMIT,
@@ -113,6 +118,15 @@ class _FakeActionManager:
 
 
 class EffortTaskTest(unittest.TestCase):
+  def test_factory_rejects_mismatched_terrain(self) -> None:
+    """A direct factory call could build a different terrain than its task ID."""
+    for factory, task in (
+      (unitree_g1_flat_env_cfg, G1EffortTask(terrain="Rough")),
+      (unitree_g1_rough_env_cfg, G1EffortTask(actor_obs="no_ankle")),
+    ):
+      with self.subTest(task=task.task_id), self.assertRaises(ValueError):
+        factory(task)
+
   def test_effort_loads_without_sibling_tasks(self) -> None:
     src = Path(__file__).resolve().parents[1] / "src"
     with tempfile.TemporaryDirectory() as tmp:

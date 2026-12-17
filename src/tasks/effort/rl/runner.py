@@ -1,6 +1,7 @@
 """Train effort policies with RSL-RL and export torque-aware ONNX models."""
 
 import logging
+from typing import Any
 
 import wandb
 from mjlab.rl import RslRlVecEnvWrapper
@@ -19,7 +20,7 @@ class EffortOnPolicyRunner(MjlabOnPolicyRunner):
   def __init__(
     self,
     env: RslRlVecEnvWrapper,
-    train_cfg: dict,
+    train_cfg: dict[str, Any],
     log_dir: str | None = None,
     device: str = "cpu",
   ) -> None:
@@ -36,7 +37,7 @@ class EffortOnPolicyRunner(MjlabOnPolicyRunner):
         device=device,
       )
 
-  def save(self, path: str, infos: dict | None = None) -> None:
+  def save(self, path: str, infos: dict[str, Any] | None = None) -> None:
     super().save(path, infos)
     policy_dir, filename, onnx_path = self._get_export_paths(path)
     try:
