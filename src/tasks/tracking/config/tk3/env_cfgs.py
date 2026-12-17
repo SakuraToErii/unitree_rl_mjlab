@@ -110,6 +110,8 @@ def tk3_flat_tracking_env_cfg(
   cfg.scene.terrain.collisions = (
     CollisionCfg(
       geom_names_expr=(r"^terrain$",),
+      contype=1,
+      conaffinity=1,
       condim=3,
       priority=1,
       friction=(TK3_NOMINAL_FOOT_GROUND_FRICTION,),

@@ -9,8 +9,8 @@
 class FSMState : public BaseState
 {
 public:
-    FSMState(int state, std::string state_string) 
-    : BaseState(state, state_string) 
+    FSMState(int state, std::string state_string)
+    : BaseState(state, state_string)
     {
         spdlog::info("Initializing State_{} ...", state_string);
 
@@ -53,13 +53,14 @@ public:
         );
     }
 
-    void pre_run()
+    void pre_run() override
     {
         lowstate->update();
         if(keyboard) keyboard->update();
+        lowcmd->lock();
     }
 
-    void post_run()
+    void post_run() override
     {
         lowcmd->unlockAndPublish();
     }

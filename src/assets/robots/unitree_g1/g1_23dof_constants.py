@@ -1,5 +1,6 @@
 """Unitree G1_23DOF constants."""
 
+from copy import deepcopy
 from pathlib import Path
 
 import mujoco
@@ -74,20 +75,6 @@ ARMATURE_7520_22 = reflected_inertia_from_two_stage_planetary(
   ROTOR_INERTIAS_7520_22, GEARS_7520_22
 )
 
-ROTOR_INERTIAS_4010 = (
-  0.068e-4,
-  0.0,
-  0.0,
-)
-GEARS_4010 = (
-  1,
-  5,
-  5,
-)
-ARMATURE_4010 = reflected_inertia_from_two_stage_planetary(
-  ROTOR_INERTIAS_4010, GEARS_4010
-)
-
 ACTUATOR_5020 = ElectricActuator(
   reflected_inertia=ARMATURE_5020,
   velocity_limit=37.0,
@@ -103,11 +90,6 @@ ACTUATOR_7520_22 = ElectricActuator(
   velocity_limit=20.0,
   effort_limit=139.0,
 )
-ACTUATOR_4010 = ElectricActuator(
-  reflected_inertia=ARMATURE_4010,
-  velocity_limit=22.0,
-  effort_limit=5.0,
-)
 
 NATURAL_FREQ = 10 * 2.0 * 3.1415926535  # 10Hz
 DAMPING_RATIO = 2.0
@@ -115,12 +97,10 @@ DAMPING_RATIO = 2.0
 STIFFNESS_5020 = ARMATURE_5020 * NATURAL_FREQ**2
 STIFFNESS_7520_14 = ARMATURE_7520_14 * NATURAL_FREQ**2
 STIFFNESS_7520_22 = ARMATURE_7520_22 * NATURAL_FREQ**2
-STIFFNESS_4010 = ARMATURE_4010 * NATURAL_FREQ**2
 
 DAMPING_5020 = 2.0 * DAMPING_RATIO * ARMATURE_5020 * NATURAL_FREQ
 DAMPING_7520_14 = 2.0 * DAMPING_RATIO * ARMATURE_7520_14 * NATURAL_FREQ
 DAMPING_7520_22 = 2.0 * DAMPING_RATIO * ARMATURE_7520_22 * NATURAL_FREQ
-DAMPING_4010 = 2.0 * DAMPING_RATIO * ARMATURE_4010 * NATURAL_FREQ
 
 G1_ACTUATOR_5020 = BuiltinPositionActuatorCfg(
   target_names_expr=(
@@ -154,7 +134,7 @@ G1_ACTUATOR_7520_22 = BuiltinPositionActuatorCfg(
 )
 
 # Ankles are 4-bar linkages with 2 5020 actuators.
-# Due to the parallel linkage, the effective armature at the ankle and waist joints
+# Due to the parallel linkage, the effective armature at the ankle joints
 # is configuration dependent. Since the exact geometry of the linkage is unknown, we
 # assume a nominal 1:1 gear ratio. Under this assumption, the joint armature in the
 # nominal configuration is approximated as the sum of the 2 actuators' armatures.
@@ -209,24 +189,26 @@ KNEES_BENT_KEYFRAME = EntityCfg.InitialStateCfg(
 # are given condim=3.
 FULL_COLLISION = CollisionCfg(
   geom_names_expr=(".*_collision",),
-  condim={r"^(left|right)_foot[1-7]_collision$": 3, ".*_collision": 1},
-  priority={r"^(left|right)_foot[1-7]_collision$": 1},
-  friction={r"^(left|right)_foot[1-7]_collision$": (0.6,)},
+  contype=1,
+  conaffinity=1,
+  condim={r"^(left|right)_foot[1-5]_collision$": 3, ".*_collision": 1},
+  priority={r"^(left|right)_foot[1-5]_collision$": 1, ".*": 0},
+  friction={r"^(left|right)_foot[1-5]_collision$": (0.6,)},
 )
 
 FULL_COLLISION_WITHOUT_SELF = CollisionCfg(
   geom_names_expr=(".*_collision",),
   contype=0,
   conaffinity=1,
-  condim={r"^(left|right)_foot[1-7]_collision$": 3, ".*_collision": 1},
-  priority={r"^(left|right)_foot[1-7]_collision$": 1},
-  friction={r"^(left|right)_foot[1-7]_collision$": (0.6,)},
+  condim={r"^(left|right)_foot[1-5]_collision$": 3, ".*_collision": 1},
+  priority={r"^(left|right)_foot[1-5]_collision$": 1, ".*": 0},
+  friction={r"^(left|right)_foot[1-5]_collision$": (0.6,)},
 )
 
 # This disables all collisions except the feet.
 # Feet get condim=3, all other geoms are disabled.
 FEET_ONLY_COLLISION = CollisionCfg(
-  geom_names_expr=(r"^(left|right)_foot[1-7]_collision$",),
+  geom_names_expr=(r"^(left|right)_foot[1-5]_collision$",),
   contype=0,
   conaffinity=1,
   condim=3,
@@ -256,10 +238,10 @@ def get_g1_23dof_robot_cfg() -> EntityCfg:
   the config is shared across multiple places.
   """
   return EntityCfg(
-    init_state=HOME_KEYFRAME,
-    collisions=(FULL_COLLISION,),
+    init_state=deepcopy(HOME_KEYFRAME),
+    collisions=(deepcopy(FULL_COLLISION),),
     spec_fn=get_spec,
-    articulation=G1_23DOF_ARTICULATION,
+    articulation=deepcopy(G1_23DOF_ARTICULATION),
   )
 
 

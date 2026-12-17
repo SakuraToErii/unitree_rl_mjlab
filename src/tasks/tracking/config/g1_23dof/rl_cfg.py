@@ -39,6 +39,7 @@ def unitree_g1_23dof_tracking_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
       desired_kl=0.01,
       max_grad_norm=1.0,
     ),
+    logger="tensorboard",
     experiment_name="g1_23dof_tracking",
     save_interval=500,
     num_steps_per_env=24,

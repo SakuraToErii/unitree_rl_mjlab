@@ -25,16 +25,43 @@ from mjlab.sensor import (
   GridPatternCfg,
   ObjRef,
   RayCastSensorCfg,
+  RingPatternCfg,
   TerrainHeightSensorCfg,
 )
 from mjlab.sim import MujocoCfg, SimulationCfg
-from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
 from mjlab.terrains import TerrainEntityCfg
 from mjlab.terrains.config import ROUGH_TERRAINS_CFG
 from mjlab.utils.noise import UniformNoiseCfg as Unoise
 from mjlab.viewer import ViewerConfig
 
 import src.tasks.velocity.mdp as mdp
+from src.tasks.velocity.mdp import UniformVelocityCommandCfg
+
+
+def configure_foot_height_sensor(
+  cfg: ManagerBasedRlEnvCfg, site_names: tuple[str, ...]
+) -> None:
+  """Measure clearance above local terrain in foot site order."""
+  cfg.scene.sensors = (cfg.scene.sensors or ()) + (
+    TerrainHeightSensorCfg(
+      name="foot_height_scan",
+      frame=tuple(
+        ObjRef(type="site", name=name, entity="robot") for name in site_names
+      ),
+      pattern=RingPatternCfg.single_ring(radius=0.03, num_samples=6),
+      ray_alignment="yaw",
+      max_distance=1.0,
+      exclude_parent_body=True,
+      include_geom_groups=(0,),
+    ),
+  )
+  cfg.rewards["foot_clearance"].params["height_sensor_name"] = "foot_height_scan"
+  # Raycast frames follow site_names; keep reward velocities in the same order.
+  cfg.rewards["foot_clearance"].params["asset_cfg"].preserve_order = True
+  foot_height_term = cfg.observations["critic"].terms["foot_height"]
+  foot_height_term.params["sensor_name"] = "foot_height_scan"
+  foot_height_term.params["asset_cfg"].site_names = site_names
+  foot_height_term.params["asset_cfg"].preserve_order = True
 
 
 def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
@@ -54,21 +81,6 @@ def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
     include_geom_groups=(0,),
     debug_vis=True,
     viz=RayCastSensorCfg.VizCfg(show_normals=True),
-  )
-
-  foot_height_scan = TerrainHeightSensorCfg(
-    name="foot_height_scan",
-    frame=(),  # Set per-robot.
-    ray_alignment="yaw",
-    max_distance=1.0,
-    exclude_parent_body=True,
-    include_geom_groups=(0,),
-    debug_vis=True,
-    viz=TerrainHeightSensorCfg.VizCfg(
-      show_rays=True,
-      hit_color=(1.0, 0.0, 1.0, 0.8),
-      hit_sphere_color=(1.0, 0.0, 1.0, 1.0),
-    ),
   )
 
   ##
@@ -95,8 +107,8 @@ def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
     ),
     "joint_pos": ObservationTermCfg(
       func=mdp.joint_pos_rel,
-      params={"biased": True},
       noise=Unoise(n_min=-0.01, n_max=0.01),
+      params={"biased": True},
     ),
     "joint_vel": ObservationTermCfg(
       func=mdp.joint_vel_rel,
@@ -127,7 +139,7 @@ def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
     ),
     "foot_height": ObservationTermCfg(
       func=mdp.foot_height,
-      params={"sensor_name": "foot_height_scan"},
+      params={"asset_cfg": SceneEntityCfg("robot", site_names=())},  # Set per-robot.
     ),
     "foot_air_time": ObservationTermCfg(
       func=mdp.foot_air_time,
@@ -334,14 +346,13 @@ def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
         "command_threshold": 0.1,
         "command_name": "twist",
         "sensor_name": "feet_ground_contact",
-      }
+      },
     ),
     "foot_clearance": RewardTermCfg(
       func=mdp.feet_clearance,
       weight=-1.0,
       params={
         "target_height": 0.10,
-        "height_sensor_name": "foot_height_scan",
         "command_name": "twist",
         "command_threshold": 0.1,
         "asset_cfg": SceneEntityCfg("robot", site_names=()),  # Set per-robot.
@@ -403,7 +414,12 @@ def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
       params={
         "command_name": "twist",
         "velocity_stages": [
-          {"step": 0, "lin_vel_x": (-0.5, 1.0), "lin_vel_y": (-0.5, 0.5), "ang_vel_z": (-1.0, 1.0)},
+          {
+            "step": 0,
+            "lin_vel_x": (-0.5, 1.0),
+            "lin_vel_y": (-0.5, 0.5),
+            "ang_vel_z": (-1.0, 1.0),
+          },
           {"step": 5000 * 24, "lin_vel_x": (-1.0, 2.0), "lin_vel_y": (-1.0, 1.0)},
         ],
       },
@@ -421,7 +437,7 @@ def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
         terrain_generator=replace(ROUGH_TERRAINS_CFG),
         max_init_terrain_level=5,
       ),
-      sensors=(terrain_scan, foot_height_scan),
+      sensors=(terrain_scan,),
       num_envs=1,
       extent=2.0,
     ),
@@ -442,7 +458,7 @@ def make_velocity_env_cfg() -> ManagerBasedRlEnvCfg:
       azimuth=90.0,
     ),
     sim=SimulationCfg(
-      nconmax=35,
+      nconmax=None,
       njmax=1500,
       mujoco=MujocoCfg(
         timestep=0.005,

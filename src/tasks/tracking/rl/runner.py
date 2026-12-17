@@ -235,6 +235,9 @@ class MotionTrackingOnPolicyRunner(MjlabOnPolicyRunner):
         str(policy_dir), filename, run_name=run_name
       )
       self.export_policy_to_onnx(str(policy_dir), "policy.onnx")
+      attach_metadata_to_onnx(
+        str(policy_dir / "policy.onnx"), self._get_nominal_metadata(run_name)
+      )
       if (
         self.logger.logger_type in ("wandb", "WandbLogWriter")
         and self.cfg["upload_model"]

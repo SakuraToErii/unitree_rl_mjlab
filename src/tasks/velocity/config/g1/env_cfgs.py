@@ -5,22 +5,18 @@ from mjlab.envs import mdp as envs_mdp
 from mjlab.envs.mdp.actions import JointPositionActionCfg
 from mjlab.managers.event_manager import EventTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
-from mjlab.sensor import (
-  ContactMatch,
-  ContactSensorCfg,
-  ObjRef,
-  RayCastSensorCfg,
-  RingPatternCfg,
-  TerrainHeightSensorCfg,
-)
-from mjlab.tasks.velocity import mdp
-from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
+from mjlab.sensor import ContactMatch, ContactSensorCfg, RayCastSensorCfg
 
 from src.assets.robots import (
   G1_ACTION_SCALE,
   get_g1_robot_cfg,
 )
-from src.tasks.velocity.velocity_env_cfg import make_velocity_env_cfg
+from src.tasks.velocity import mdp
+from src.tasks.velocity.mdp import UniformVelocityCommandCfg
+from src.tasks.velocity.velocity_env_cfg import (
+  configure_foot_height_sensor,
+  make_velocity_env_cfg,
+)
 
 
 def unitree_g1_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
@@ -29,7 +25,8 @@ def unitree_g1_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
   cfg.sim.mujoco.ccd_iterations = 500
   cfg.sim.contact_sensor_maxmatch = 500
-  cfg.sim.nconmax = 70
+  # Let MuJoCo-Warp 3.11 size the contact buffer from the compiled model.
+  cfg.sim.nconmax = None
 
   cfg.scene.entities = {"robot": get_g1_robot_cfg()}
 
@@ -37,22 +34,11 @@ def unitree_g1_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   for sensor in cfg.scene.sensors or ():
     if sensor.name == "terrain_scan":
       assert isinstance(sensor, RayCastSensorCfg)
-      assert isinstance(sensor.frame, ObjRef)
       sensor.frame.name = "pelvis"
 
   site_names = ("left_foot", "right_foot")
-  geom_names = tuple(
-    f"{side}_foot{i}_collision" for side in ("left", "right") for i in range(1, 8)
-  )
-
-  for sensor in cfg.scene.sensors or ():
-    if sensor.name == "foot_height_scan":
-      assert isinstance(sensor, TerrainHeightSensorCfg)
-      sensor.frame = tuple(
-        ObjRef(type="site", name=site_name, entity="robot")
-        for site_name in site_names
-      )
-      sensor.pattern = RingPatternCfg.single_ring(radius=0.03, num_samples=6)
+  configure_foot_height_sensor(cfg, site_names)
+  geom_names = (r"^(left|right)_foot[1-5]_collision$",)
 
   feet_ground_cfg = ContactSensorCfg(
     name="feet_ground_contact",
@@ -103,7 +89,7 @@ def unitree_g1_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
   # - Ankle roll is very tight for balance; ankle pitch looser for foot clearance.
   # - Waist roll/pitch stay tight to keep the torso upright and stable.
   # - Shoulders/elbows get moderate freedom for natural arm swing during walking.
-  # - Wrists are loose (0.3) since they don't affect balance much.
+  # - Wrists stay tight (0.1) to prevent unnecessary flailing.
   # Running values are ~1.5-2x walking values to accommodate larger motion range.
   cfg.rewards["pose"].params["std_standing"] = {".*": 0.05}
   cfg.rewards["pose"].params["std_walking"] = {
@@ -195,10 +181,14 @@ def unitree_g1_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
   # Remove raycast sensor and height scan (no terrain to scan).
   cfg.scene.sensors = tuple(
-    s for s in (cfg.scene.sensors or ()) if s.name != "terrain_scan"
+    s
+    for s in (cfg.scene.sensors or ())
+    if s.name not in ("terrain_scan", "foot_height_scan")
   )
   del cfg.observations["actor"].terms["height_scan"]
   del cfg.observations["critic"].terms["height_scan"]
+  cfg.observations["critic"].terms["foot_height"].params.pop("sensor_name", None)
+  cfg.rewards["foot_clearance"].params.pop("height_sensor_name", None)
 
   # Disable terrain curriculum (not present in play mode since rough clears all).
   cfg.curriculum.pop("terrain_levels", None)

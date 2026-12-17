@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING, TypedDict, cast
 import torch
 from mjlab.entity import Entity
 from mjlab.managers.scene_entity_config import SceneEntityCfg
-from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
+
+from src.tasks.velocity.mdp.velocity_command import UniformVelocityCommandCfg
 
 if TYPE_CHECKING:
   from mjlab.envs import ManagerBasedRlEnv

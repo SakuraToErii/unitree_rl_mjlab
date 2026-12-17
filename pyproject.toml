@@ -9,9 +9,11 @@ description = "Reinforcement learning environments for Unitree robots built on m
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
 dependencies = [
-    "mjlab==1.5.3",
-    "mujoco-warp>=3.10.0.3,<3.11",
+    "mjlab==1.6.0",
+    "mujoco-warp~=3.11.0",
+    "rsl-rl-lib==5.4.2",
     "onnxruntime>=1.28.0",
+    "pyyaml>=6.0",
 ]
 
 [tool.setuptools.packages.find]
@@ -27,3 +29,20 @@ src = [
     "assets/**/*.urdf",
     "assets/**/*.xml",
 ]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+indent-width = 2
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true

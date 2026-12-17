@@ -1,61 +1,45 @@
-"""Unitree Go2 velocity environment configurations."""
-
-from typing import Literal
+"""Unitree GO2 velocity environment configurations."""
 
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs import mdp as envs_mdp
-from mjlab.envs.mdp.actions import JointPositionActionCfg
 from mjlab.managers import TerminationTermCfg
 from mjlab.managers.event_manager import EventTermCfg
-from mjlab.sensor import (
-  ContactMatch,
-  ContactSensorCfg,
-  ObjRef,
-  RayCastSensorCfg,
-  RingPatternCfg,
-  TerrainHeightSensorCfg,
-)
-from mjlab.tasks.velocity import mdp
-from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
+from mjlab.sensor import ContactMatch, ContactSensorCfg, RayCastSensorCfg
 
 from src.assets.robots import (
   get_go2_robot_cfg,
 )
-from src.tasks.velocity.velocity_env_cfg import make_velocity_env_cfg
-
-TerrainType = Literal["rough", "obstacles"]
+from src.tasks.velocity import mdp
+from src.tasks.velocity.mdp import UniformVelocityCommandCfg
+from src.tasks.velocity.velocity_env_cfg import (
+  configure_foot_height_sensor,
+  make_velocity_env_cfg,
+)
 
 
 def unitree_go2_rough_env_cfg(
   play: bool = False,
 ) -> ManagerBasedRlEnvCfg:
-  """Create Unitree Go2 rough terrain velocity configuration."""
+  """Create Unitree GO2 rough terrain velocity configuration."""
   cfg = make_velocity_env_cfg()
 
   cfg.sim.mujoco.ccd_iterations = 500
   cfg.sim.contact_sensor_maxmatch = 500
+  # Let MuJoCo-Warp 3.11 size the contact buffer from the compiled model.
+  cfg.sim.nconmax = None
 
   cfg.scene.entities = {"robot": get_go2_robot_cfg()}
 
-  # Set raycast sensor frame to Go2 base_link.
+  # Set raycast sensor frame to GO2 base_link.
   for sensor in cfg.scene.sensors or ():
     if sensor.name == "terrain_scan":
       assert isinstance(sensor, RayCastSensorCfg)
-      assert isinstance(sensor.frame, ObjRef)
       sensor.frame.name = "base_link"
 
   foot_names = ("FR", "FL", "RR", "RL")
   site_names = ("FR", "FL", "RR", "RL")
+  configure_foot_height_sensor(cfg, site_names)
   geom_names = tuple(f"{name}_foot_collision" for name in foot_names)
-
-  for sensor in cfg.scene.sensors or ():
-    if sensor.name == "foot_height_scan":
-      assert isinstance(sensor, TerrainHeightSensorCfg)
-      sensor.frame = tuple(
-        ObjRef(type="site", name=site_name, entity="robot")
-        for site_name in site_names
-      )
-      sensor.pattern = RingPatternCfg.single_ring(radius=0.04, num_samples=4)
 
   feet_ground_cfg = ContactSensorCfg(
     name="feet_ground_contact",
@@ -89,9 +73,6 @@ def unitree_go2_rough_env_cfg(
 
   if cfg.scene.terrain is not None and cfg.scene.terrain.terrain_generator is not None:
     cfg.scene.terrain.terrain_generator.curriculum = True
-
-  joint_pos_action = cfg.actions["joint_pos"]
-  assert isinstance(joint_pos_action, JointPositionActionCfg)
 
   cfg.viewer.body_name = "base_link"
   cfg.viewer.distance = 1.5
@@ -152,7 +133,7 @@ def unitree_go2_rough_env_cfg(
 
 
 def unitree_go2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
-  """Create Unitree Go2 flat terrain velocity configuration."""
+  """Create Unitree GO2 flat terrain velocity configuration."""
   cfg = unitree_go2_rough_env_cfg(play=play)
 
   cfg.sim.njmax = 300
@@ -167,10 +148,14 @@ def unitree_go2_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
   # Remove raycast sensor and height scan (no terrain to scan).
   cfg.scene.sensors = tuple(
-    s for s in (cfg.scene.sensors or ()) if s.name != "terrain_scan"
+    s
+    for s in (cfg.scene.sensors or ())
+    if s.name not in ("terrain_scan", "foot_height_scan")
   )
   del cfg.observations["actor"].terms["height_scan"]
   del cfg.observations["critic"].terms["height_scan"]
+  cfg.observations["critic"].terms["foot_height"].params.pop("sensor_name", None)
+  cfg.rewards["foot_clearance"].params.pop("height_sensor_name", None)
 
   # Disable terrain curriculum (not present in play mode since rough clears all).
   cfg.curriculum.pop("terrain_levels", None)

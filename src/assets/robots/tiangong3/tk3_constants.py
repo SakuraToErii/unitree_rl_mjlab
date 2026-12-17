@@ -1,5 +1,6 @@
 """TienKung 3 29-DoF robot asset and actuator configuration."""
 
+from copy import deepcopy
 from pathlib import Path
 
 import mujoco
@@ -190,8 +191,10 @@ COLLISION_GEOM_PATTERN = r".*_collision(?:_[0-9]+)?$"
 
 FULL_COLLISION = CollisionCfg(
   geom_names_expr=(COLLISION_GEOM_PATTERN, FOOT_GEOM_PATTERN),
+  contype=1,
+  conaffinity=1,
   condim={FOOT_GEOM_PATTERN: 3, COLLISION_GEOM_PATTERN: 1},
-  priority={FOOT_GEOM_PATTERN: 2},
+  priority={FOOT_GEOM_PATTERN: 2, ".*": 0},
   # Foot priority makes this the effective foot-ground sliding coefficient.
   friction={FOOT_GEOM_PATTERN: (TK3_NOMINAL_FOOT_GROUND_FRICTION,)},
 )
@@ -206,10 +209,10 @@ TK3_ARTICULATION = EntityArticulationInfoCfg(
 def get_tk3_robot_cfg() -> EntityCfg:
   """Return a fresh TienKung 3 robot configuration."""
   return EntityCfg(
-    init_state=HOME_KEYFRAME,
-    collisions=(FULL_COLLISION,),
+    init_state=deepcopy(HOME_KEYFRAME),
+    collisions=(deepcopy(FULL_COLLISION),),
     spec_fn=get_spec,
-    articulation=TK3_ARTICULATION,
+    articulation=deepcopy(TK3_ARTICULATION),
   )
 
 

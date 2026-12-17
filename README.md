@@ -65,7 +65,7 @@ uv run python scripts/train.py Unitree-G1-Flat \
 
 #### 2.1 准备动作文件
 
-将准备好的 csv 格式的动作文件保存在 mjlab/motions/g1/ 目录下，执行下面的指令将其转为训练可用的 npz 文件：
+将准备好的 csv 格式的动作文件保存在 src/assets/motions/g1/ 目录下，执行下面的指令将其转为训练可用的 npz 文件：
 
 ```bash
 uv run python scripts/csv_to_npz.py \
@@ -76,7 +76,7 @@ uv run python scripts/csv_to_npz.py \
 --robot g1 # g1 or g1_23dof
 ```
 
-**npz文件默认保存路径为**：`src/motions/g1/...`
+**npz文件默认保存路径为**：`src/assets/motions/g1/...`
 
 #### 2.2 训练
 
@@ -107,7 +107,9 @@ uv run python scripts/train.py Unitree-G1-Tracking-No-State-Estimation --motion_
 - `--agent.policy`: 策略网络结构配置，例如 MLP 层数、隐藏维度、激活函数等。
 - `--agent.algorithm`: 强化学习算法配置。可设置优化超参数，如学习率、批量大小、GAE λ 等。
 
-**默认保存训练结果**：`logs/rsl_rl/<robot>_(velocity | tracking)/<date_time>/model_<iteration>.pt`
+本地任务默认使用 TensorBoard，运行 `uv run tensorboard --logdir logs/rsl_rl` 查看训练曲线。训练时可用 `--agent.logger wandb` 选择 W&B。
+
+默认保存路径为 `logs/rsl_rl/<experiment_name>/<date_time>/model_<iteration>.pt`。
 
 ### 3. 仿真验证
 
@@ -125,7 +127,7 @@ uv run python scripts/play.py Unitree-G1-Tracking-No-State-Estimation --motion_f
 
 **说明**：
 
-- 训练时在每次保存模型时会同步导出 policy.onnx 文件在同层目录下，可用于实物部署。
+- 速度和 effort 任务在 checkpoint 同级导出 `<运行目录名>.onnx`。部署速度策略时将文件重命名为 `policy.onnx`。
 - Tracking play 会在 checkpoint 同级的 `exported/` 下导出 motion-aware
   `policy.onnx`。
 
@@ -152,7 +154,7 @@ uv run python scripts/play.py Unitree-G1-Tracking-No-State-Estimation --motion_f
 
 #### 4.4 编译
 以 Unitree G1 速度控制为例（其他机器人同理）。
-将策略文件（`policy.onnx`）放入`deploy/robots/g1/config/policy/velocity/vo/exported` 下，然后执行：
+将策略文件（`policy.onnx`）放入`deploy/robots/g1/config/policy/velocity/v0/exported` 下，然后执行：
 
 ```bash
 cd deploy/robots/g1

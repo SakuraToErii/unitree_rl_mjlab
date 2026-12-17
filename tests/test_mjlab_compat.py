@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import re
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -13,6 +14,7 @@ import numpy as np
 import torch
 from mjlab.actuator import BuiltinPositionActuator
 from mjlab.actuator.actuator import TransmissionType
+from mjlab.envs import ManagerBasedRlEnv
 from mjlab.envs.mdp.actions import JointPositionAction
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
@@ -64,6 +66,7 @@ LOCAL_TASKS = {
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr",
   "Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-TimeMHA-L1Pose-CmdCurr-TerrainCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-TimeMHA-L1Pose-CmdCurr",
+  "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-NoCurr",
   "Unitree-G1-Tracking",
   "Unitree-G1-Tracking-No-State-Estimation",
   "Unitree-G1-23Dof-Tracking",
@@ -74,13 +77,17 @@ LOCAL_TASKS = {
 REMOVED_TASK_MARKERS = ("R1", "H1_2", "H2", "A2", "AS2")
 
 
-class Mjlab153CompatibilityTest(unittest.TestCase):
+class MjlabCompatibilityTest(unittest.TestCase):
   def test_local_tasks_register_and_load(self) -> None:
     task_ids = set(list_tasks())
     self.assertTrue(LOCAL_TASKS.issubset(task_ids))
-    for task_id in LOCAL_TASKS:
-      load_env_cfg(task_id)
-      load_rl_cfg(task_id)
+    for task_id in task_ids:
+      with self.subTest(task_id=task_id):
+        load_env_cfg(task_id)
+        load_env_cfg(task_id, play=True)
+        rl_cfg = load_rl_cfg(task_id)
+        if task_id in LOCAL_TASKS:
+          self.assertEqual(rl_cfg.logger, "tensorboard")
 
     local_unitree_tasks = {task_id for task_id in task_ids if "Unitree-" in task_id}
     for marker in REMOVED_TASK_MARKERS:
@@ -88,6 +95,78 @@ class Mjlab153CompatibilityTest(unittest.TestCase):
         any(marker in task_id for task_id in local_unitree_tasks),
         f"Removed robot task still registered: {marker}",
       )
+
+  def test_g1_friction_targets_match_both_five_geom_feet(self) -> None:
+    expected = {
+      f"{side}_foot{i}_collision" for side in ("left", "right") for i in range(1, 6)
+    }
+    for task_id in LOCAL_TASKS:
+      if not task_id.startswith("Unitree-G1-"):
+        continue
+      with self.subTest(task_id=task_id):
+        cfg = load_env_cfg(task_id)
+        patterns = cfg.events["foot_friction"].params["asset_cfg"].geom_names
+        if isinstance(patterns, str):
+          patterns = (patterns,)
+        spec = cfg.scene.entities["robot"].spec_fn()
+        names = {
+          g.name for g in spec.geoms
+          if "_foot" in g.name and g.name.endswith("_collision")
+        }
+        self.assertEqual(names, expected)
+        selected = {
+          g.name for g in spec.geoms
+          if any(re.fullmatch(pattern, g.name) for pattern in patterns)
+        }
+        self.assertEqual(selected, expected)
+
+  def test_velocity_deadzone_combines_planar_speed_and_yaw(self) -> None:
+    """Small mixed commands must survive in both body and world frames."""
+    cfg = load_env_cfg("Unitree-G1-Flat").commands["twist"]
+    cfg.ranges.lin_vel_x = (0.06, 0.06)
+    cfg.ranges.lin_vel_y = (0.0, 0.0)
+    cfg.ranges.ang_vel_z = (-0.06, -0.06)
+    env = SimpleNamespace(num_envs=2, device="cpu", scene={"robot": None})
+    cmd = cfg.build(env)
+    cmd.reset(torch.tensor([0]))
+    cfg.ranges.lin_vel_x = (0.1, 0.1)
+    cfg.ranges.ang_vel_z = (0.0, 0.0)
+    cmd.reset(torch.tensor([1]))
+    expected = torch.tensor([[0.06, 0.0, -0.06], [0.0, 0.0, 0.0]])
+    torch.testing.assert_close(cmd.command, expected)
+    torch.testing.assert_close(cmd.vel_command_w, expected)
+
+  def test_partial_tracking_reset_preserves_other_motion_frames(self) -> None:
+    """Resetting one robot must leave its neighbor on the same reference frame."""
+    cfg = load_env_cfg("Unitree-G1-Tracking", play=True)
+    cfg.scene.num_envs = 2
+    model = cfg.scene.entities["robot"].spec_fn().compile()
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    with tempfile.TemporaryDirectory() as directory:
+      path = Path(directory) / "motion.npz"
+      np.savez(
+        path,
+        joint_pos=np.tile(data.qpos[7:], (4, 1)),
+        joint_vel=np.tile(data.qvel[6:], (4, 1)),
+        body_pos_w=np.tile(data.xpos[1:], (4, 1, 1)),
+        body_quat_w=np.tile(data.xquat[1:], (4, 1, 1)),
+        body_lin_vel_w=np.zeros((4, model.nbody - 1, 3)),
+        body_ang_vel_w=np.zeros((4, model.nbody - 1, 3)),
+      )
+      cfg.commands["motion"].motion_file = str(path)
+      env = ManagerBasedRlEnv(cfg, device="cpu")
+      try:
+        env.reset(seed=42)
+        cmd = env.command_manager.get_term("motion")
+        self.assertIsInstance(cmd, MotionCommand)
+        frames = cmd.time_steps.clone()
+        env.reset(env_ids=torch.tensor([0]))
+        torch.testing.assert_close(cmd.time_steps, frames)
+        env.command_manager.compute(dt=env.step_dt)
+        torch.testing.assert_close(cmd.time_steps, frames + 1)
+      finally:
+        env.close()
 
   def test_retained_robot_specs_compile(self) -> None:
     getters = (
@@ -182,7 +261,7 @@ class Mjlab153CompatibilityTest(unittest.TestCase):
     self.assertFalse(move_down.any())
     self.assertEqual(set(result), {"mean", "max", "rough"})
 
-  def test_tracking_metrics_match_mjlab_153_semantics(self) -> None:
+  def test_tracking_metrics_use_reference_and_root_relative_frames(self) -> None:
     command = SimpleNamespace(
       body_pos_w=torch.tensor((((1.0, 0.0, 0.0), (1.0, 0.0, 0.0)),)),
       body_pos_relative_w=torch.zeros((1, 2, 3)),
@@ -209,6 +288,7 @@ class Mjlab153CompatibilityTest(unittest.TestCase):
       "get_r1_robot_cfg",
       "get_h1_2_robot_cfg",
       "get_h2_robot_cfg",
+      "get_h2x_robot_cfg",
       "get_a2_robot_cfg",
       "get_as2_robot_cfg",
     ):

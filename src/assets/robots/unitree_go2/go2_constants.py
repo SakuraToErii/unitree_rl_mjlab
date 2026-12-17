@@ -1,5 +1,6 @@
-"""Unitree Go2 constants."""
+"""Unitree GO2 constants."""
 
+from copy import deepcopy
 from pathlib import Path
 
 import mujoco
@@ -13,9 +14,7 @@ from src import SRC_PATH
 # MJCF and assets.
 ##
 
-GO2_XML: Path = (
-  SRC_PATH / "assets" / "robots" / "unitree_go2" / "xmls" / "go2.xml"
-)
+GO2_XML: Path = SRC_PATH / "assets" / "robots" / "unitree_go2" / "xmls" / "go2.xml"
 assert GO2_XML.exists()
 
 
@@ -28,9 +27,7 @@ def get_spec() -> mujoco.MjSpec:
 ##
 
 GO2_ACTUATOR_HIP = BuiltinPositionActuatorCfg(
-  target_names_expr=(
-    ".*hip_.*",
-  ),
+  target_names_expr=(".*hip_.*",),
   stiffness=20.0,
   damping=1.0,
   effort_limit=23.5,
@@ -38,9 +35,7 @@ GO2_ACTUATOR_HIP = BuiltinPositionActuatorCfg(
   frictionloss=0.0,
 )
 GO2_ACTUATOR_THIGH = BuiltinPositionActuatorCfg(
-  target_names_expr=(
-    ".*thigh_.*",
-  ),
+  target_names_expr=(".*thigh_.*",),
   stiffness=20.0,
   damping=1.0,
   effort_limit=23.5,
@@ -48,9 +43,7 @@ GO2_ACTUATOR_THIGH = BuiltinPositionActuatorCfg(
   frictionloss=0.0,
 )
 GO2_ACTUATOR_CALF = BuiltinPositionActuatorCfg(
-  target_names_expr=(
-    ".*calf_.*",
-  ),
+  target_names_expr=(".*calf_.*",),
   stiffness=40.0,
   damping=2.0,
   effort_limit=45,
@@ -97,7 +90,7 @@ FEET_ONLY_COLLISION = CollisionCfg(
 FULL_COLLISION = CollisionCfg(
   geom_names_expr=(".*_collision",),
   condim={_foot_regex: 3, ".*_collision": 1},
-  priority={_foot_regex: 1},
+  priority={_foot_regex: 1, ".*": 0},
   friction={_foot_regex: (0.6,)},
   solimp={_foot_regex: (0.9, 0.95, 0.023)},
   contype=1,
@@ -119,17 +112,18 @@ GO2_ARTICULATION = EntityArticulationInfoCfg(
 
 
 def get_go2_robot_cfg() -> EntityCfg:
-  """Get a fresh Go2 robot configuration instance.
+  """Get a fresh GO2 robot configuration instance.
 
   Returns a new EntityCfg instance each time to avoid mutation issues when
   the config is shared across multiple places.
   """
   return EntityCfg(
-    init_state=INIT_STATE,
-    collisions=(FULL_COLLISION,),
+    init_state=deepcopy(INIT_STATE),
+    collisions=(deepcopy(FULL_COLLISION),),
     spec_fn=get_spec,
-    articulation=GO2_ARTICULATION,
+    articulation=deepcopy(GO2_ARTICULATION),
   )
+
 
 if __name__ == "__main__":
   import mujoco.viewer as viewer

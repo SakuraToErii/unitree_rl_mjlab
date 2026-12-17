@@ -8,6 +8,7 @@ from typing import Literal
 
 import torch
 import tyro
+import yaml
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg, load_runner_cls
@@ -48,6 +49,36 @@ class PlayConfig:
   _demo_mode: tyro.conf.Suppress[bool] = False
 
 
+def load_saved_agent_config(checkpoint: Path, defaults: dict) -> dict:
+  """Restore the network and action clipping used to train this checkpoint."""
+  config_path = checkpoint.parent / "params" / "agent.yaml"
+  if not config_path.is_file():
+    return defaults
+
+  # mjlab.dump_yaml emits tuples. Allow only that tag in addition to safe YAML.
+  class ConfigLoader(yaml.SafeLoader):
+    pass
+
+  ConfigLoader.add_constructor(
+    "tag:yaml.org,2002:python/tuple",
+    lambda loader, node: tuple(loader.construct_sequence(node)),
+  )
+  saved = yaml.load(config_path.read_text(), Loader=ConfigLoader)
+  if not isinstance(saved, dict):
+    raise ValueError(f"Invalid agent configuration: {config_path}")
+
+  def merge(base: dict, overrides: dict) -> dict:
+    result = base.copy()
+    for key, value in overrides.items():
+      if isinstance(value, dict) and isinstance(result.get(key), dict):
+        result[key] = merge(result[key], value)
+      else:
+        result[key] = value
+    return result
+
+  return merge(defaults, saved)
+
+
 def run_play(task_id: str, cfg: PlayConfig):
   configure_torch_backends()
 
@@ -55,6 +86,7 @@ def run_play(task_id: str, cfg: PlayConfig):
 
   env_cfg = load_env_cfg(task_id, play=True)
   agent_cfg = load_rl_cfg(task_id)
+  runner_cfg = asdict(agent_cfg)
 
   DUMMY_MODE = cfg.agent in {"zero", "random"}
   TRAINED_MODE = not DUMMY_MODE
@@ -79,10 +111,13 @@ def run_play(task_id: str, cfg: PlayConfig):
     motion_cmd = env_cfg.commands["motion"]
     assert isinstance(motion_cmd, MotionCommandCfg)
 
-    if cfg.motion_file is None:
+    motion_file = (
+      cfg.motion_file if cfg.motion_file is not None else motion_cmd.motion_file
+    )
+    if not motion_file:
       raise ValueError("Tracking tasks require --motion-file /path/to/motion.npz.")
-    motion_path = Path(cfg.motion_file).expanduser().resolve()
-    if not motion_path.exists():
+    motion_path = Path(motion_file).expanduser().resolve()
+    if not motion_path.is_file():
       raise FileNotFoundError(f"Motion file not found: {motion_path}")
     print(f"[INFO]: Using local motion file: {motion_path}")
     motion_cmd.motion_file = str(motion_path)
@@ -92,7 +127,7 @@ def run_play(task_id: str, cfg: PlayConfig):
     log_root_path = (Path(cfg.log_root) / agent_cfg.experiment_name).resolve()
     if cfg.checkpoint_file is not None:
       resume_path = Path(cfg.checkpoint_file).expanduser().resolve()
-      if not resume_path.exists():
+      if not resume_path.is_file():
         raise FileNotFoundError(f"Checkpoint file not found: {resume_path}")
       if resume_path.suffix.lower() == ".onnx":
         raise ValueError(
@@ -115,6 +150,7 @@ def run_play(task_id: str, cfg: PlayConfig):
         f"[INFO]: Loading checkpoint: {checkpoint_name} (run: {run_id}, {cached_str})"
       )
     log_dir = resume_path.parent
+    runner_cfg = load_saved_agent_config(resume_path, runner_cfg)
 
   if cfg.num_envs is not None:
     env_cfg.scene.num_envs = cfg.num_envs
@@ -141,7 +177,7 @@ def run_play(task_id: str, cfg: PlayConfig):
         disable_logger=True,
       )
 
-    env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
+    env = RslRlVecEnvWrapper(env, clip_actions=runner_cfg["clip_actions"])
     if DUMMY_MODE:
       action_shape: tuple[int, ...] = env.unwrapped.action_space.shape
       if cfg.agent == "zero":
@@ -162,7 +198,7 @@ def run_play(task_id: str, cfg: PlayConfig):
         policy = PolicyRandom()
     else:
       runner_cls = load_runner_cls(task_id) or MjlabOnPolicyRunner
-      runner = runner_cls(env, asdict(agent_cfg), device=device)
+      runner = runner_cls(env, runner_cfg, device=device)
       runner.load(
         str(resume_path), load_cfg={"actor": True}, strict=True, map_location=device
       )
