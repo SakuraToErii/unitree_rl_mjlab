@@ -10,12 +10,18 @@ std::shared_ptr<Keyboard> FSMState::keyboard = nullptr;
 void init_fsm_state()
 {
     auto lowcmd_sub = std::make_shared<unitree::robot::go2::subscription::LowCmd>();
-    usleep(0.2 * 1e6);
-    if(!lowcmd_sub->isTimeout())
+    lowcmd_sub->set_timeout_ms(200);
+    usleep(300000);
+    if (!lowcmd_sub->isTimeout())
     {
-        spdlog::critical("The other process is using the lowcmd channel, please close it first.");
+        spdlog::warn("Another process is using the lowcmd channel; attempting to release onboard motion service...");
         unitree::robot::go2::shutdown();
-        // exit(0);
+        usleep(300000);
+        if (!lowcmd_sub->isTimeout())
+        {
+            spdlog::critical("The other process is still using the lowcmd channel, please close it first.");
+            exit(EXIT_FAILURE);
+        }
     }
     FSMState::lowcmd = std::make_unique<LowCmd_t>();
     FSMState::lowstate = std::make_shared<LowState_t>();
@@ -30,7 +36,7 @@ int main(int argc, char** argv)
     auto vm = param::helper(argc, argv);
 
     std::cout << " --- Unitree Robotics --- \n";
-    std::cout << "     Go2 Controller \n";
+    std::cout << "     GO2 Controller \n";
 
     // Unitree DDS Config
     unitree::robot::ChannelFactory::Instance()->Init(0, vm["network"].as<std::string>());
@@ -41,14 +47,13 @@ int main(int argc, char** argv)
     auto fsm = std::make_unique<CtrlFSM>(param::config["FSM"]);
     fsm->start();
 
-    std::cout << "Press [L2 + up] to enter FixStand mode.\n";
+    std::cout << "Press [L2 + Up] to enter FixStand mode.\n";
     std::cout << "And then press [R2 + A] to start controlling the robot.\n";
 
     while (true)
     {
         sleep(1);
     }
-    
+
     return 0;
 }
-

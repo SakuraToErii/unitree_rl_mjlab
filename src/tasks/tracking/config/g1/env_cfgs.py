@@ -1,14 +1,14 @@
 """Unitree G1 flat tracking environment configurations."""
 
-from mjlab.asset_zoo.robots import (
-  G1_ACTION_SCALE,
-  get_g1_robot_cfg,
-)
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs.mdp.actions import JointPositionActionCfg
 from mjlab.managers.observation_manager import ObservationGroupCfg
 from mjlab.sensor import ContactMatch, ContactSensorCfg
 
+from src.assets.robots import (
+  G1_ACTION_SCALE,
+  get_g1_robot_cfg,
+)
 from src.tasks.tracking.mdp import MotionCommandCfg
 from src.tasks.tracking.tracking_env_cfg import make_tracking_env_cfg
 
@@ -59,7 +59,7 @@ def unitree_g1_flat_tracking_env_cfg(
 
   cfg.events["foot_friction"].params[
     "asset_cfg"
-  ].geom_names = r"^(left|right)_foot[1-7]_collision$"
+  ].geom_names = r"^(left|right)_foot[1-5]_collision$"
   cfg.events["base_com"].params["asset_cfg"].body_names = ("torso_link",)
 
   cfg.terminations["ee_body_pos"].params["body_names"] = (

@@ -130,6 +130,7 @@ class MotionCommand(CommandTerm):
       joint_names=tuple(self.robot.joint_names),
       body_names=self.cfg.body_names,
     )
+    self._pending_forward = False
     self.time_steps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
     self.body_pos_relative_w = torch.zeros(
       self.num_envs, len(cfg.body_names), 3, device=self.device
@@ -416,6 +417,7 @@ class MotionCommand(CommandTerm):
     self.robot.write_root_state_to_sim(root_state, env_ids=env_ids)
 
     self._reset_robot_and_randomize_actuator_command_lag(env_ids)
+    self._pending_forward = True
 
     # CommandManager evaluates terminations before the first command update after
     # reset. Seed the relative targets here so that they never contain the zero
@@ -452,7 +454,7 @@ class MotionCommand(CommandTerm):
 
   def _set_body_targets(
     self,
-    env_ids: torch.Tensor,
+    env_ids: torch.Tensor | slice,
     robot_anchor_pos_w: torch.Tensor,
     robot_anchor_quat_w: torch.Tensor,
   ) -> None:
@@ -474,24 +476,32 @@ class MotionCommand(CommandTerm):
       delta_ori_w, self.body_pos_w[env_ids] - anchor_pos_w
     )
 
-  def _update_command(self):
-    self.time_steps += 1
-    resampled_env_ids = torch.where(
-      self.time_steps >= self.motion.time_step_total
-    )[0]
-    if resampled_env_ids.numel() > 0:
-      self._resample_command(resampled_env_ids)
-      # Refresh derived body poses after teleporting the resampled environments.
-      self._env.sim.forward()
+  def reset(self, env_ids: torch.Tensor | slice | None) -> dict[str, float]:
+    extras = super().reset(env_ids)
+    # The environment runs forward after resetting all managers.
+    self._pending_forward = False
+    return extras
 
-    update_env_ids = torch.arange(self.num_envs, device=self.device)
+  def _update_command(self, env_ids: torch.Tensor | None = None) -> None:
+    update_ids = slice(None) if env_ids is None else env_ids
+    self.time_steps[update_ids] += 1
+    wrap_ids = torch.where(self.time_steps[update_ids] >= self.motion.time_step_total)[0]
+    if env_ids is not None:
+      wrap_ids = env_ids[wrap_ids]
+    if wrap_ids.numel():
+      self._resample_command(wrap_ids)
+    # Both timer expiry and motion wrap can teleport the robot during compute.
+    if self._pending_forward:
+      self._env.sim.forward()
+      self._pending_forward = False
+
     self._set_body_targets(
-      update_env_ids,
-      self.robot_anchor_pos_w,
-      self.robot_anchor_quat_w,
+      update_ids,
+      self.robot_anchor_pos_w[update_ids],
+      self.robot_anchor_quat_w[update_ids],
     )
 
-    if self.cfg.sampling_mode == "adaptive":
+    if env_ids is None and self.cfg.sampling_mode == "adaptive":
       self.bin_failed_count = (
         self.cfg.adaptive_alpha * self._current_bin_failed
         + (1 - self.cfg.adaptive_alpha) * self.bin_failed_count

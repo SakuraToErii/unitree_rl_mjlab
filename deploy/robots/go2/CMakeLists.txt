@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.12)
 project(go2_controller)
 
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
 find_package(Boost REQUIRED COMPONENTS program_options)
 find_package(yaml-cpp REQUIRED)
 
@@ -8,6 +11,8 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     set(ONNXRUNTIME_DIR "${PROJECT_SOURCE_DIR}/../../thirdparty/onnxruntime-linux-x64-1.22.0")
 elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
     set(ONNXRUNTIME_DIR "${PROJECT_SOURCE_DIR}/../../thirdparty/onnxruntime-linux-aarch64-1.22.0")
+else()
+    message(FATAL_ERROR "Unsupported processor architecture: ${CMAKE_SYSTEM_PROCESSOR}")
 endif()
 
 include_directories(
@@ -21,7 +26,7 @@ include_directories(
 
 link_libraries(
   unitree_sdk2 ddsc ddscxx rt pthread
-  libboost_program_options.a libyaml-cpp.a fmt
+  Boost::program_options yaml-cpp fmt
   ${ONNXRUNTIME_DIR}/lib/libonnxruntime.so.1.22.0
 )
 

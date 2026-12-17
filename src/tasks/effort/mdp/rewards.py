@@ -7,8 +7,14 @@ from mjlab.entity import Entity
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.sensor import BuiltinSensor, ContactSensor, TerrainHeightSensor
-from mjlab.utils.lab_api.math import quat_apply_inverse
 from mjlab.utils.lab_api.string import resolve_matching_names_values
+
+from src.tasks.velocity.mdp.rewards import (
+  body_angular_velocity_penalty as body_angular_velocity_penalty,
+  body_orientation_l2 as body_orientation_l2,
+  feet_clearance as feet_clearance,
+  self_collision_cost as self_collision_cost,
+)
 
 if TYPE_CHECKING:
   from mjlab.envs import ManagerBasedRlEnv
@@ -142,64 +148,6 @@ def track_angular_velocity(
   return torch.exp(-z_error / std**2)
 
 
-def body_orientation_l2(
-  env: ManagerBasedRlEnv,
-  asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
-) -> torch.Tensor:
-  """Reward flat base orientation (robot being upright).
-
-  If asset_cfg has body_ids specified, computes the projected gravity
-  for that specific body. Otherwise, uses the root link projected gravity.
-  """
-  asset: Entity = env.scene[asset_cfg.name]
-
-  # If body_ids are specified, compute projected gravity for that body.
-  if asset_cfg.body_ids:
-    body_quat_w = asset.data.body_link_quat_w[:, asset_cfg.body_ids, :]  # [B, N, 4]
-    body_quat_w = body_quat_w.squeeze(1)  # [B, 4]
-    gravity_w = asset.data.gravity_vec_w  # [3]
-    projected_gravity_b = quat_apply_inverse(body_quat_w, gravity_w)  # [B, 3]
-    xy_squared = torch.sum(torch.square(projected_gravity_b[:, :2]), dim=1)
-  else:
-    # Use root link projected gravity.
-    xy_squared = torch.sum(torch.square(asset.data.projected_gravity_b[:, :2]), dim=1)
-  return xy_squared
-
-
-def self_collision_cost(
-  env: ManagerBasedRlEnv,
-  sensor_name: str,
-  force_threshold: float = 10.0,
-) -> torch.Tensor:
-  """Penalize self-collisions.
-
-  When the sensor provides force history (from ``history_length > 0``),
-  counts substeps where any contact force exceeds *force_threshold*.
-  Falls back to the instantaneous ``found`` count otherwise.
-  """
-  sensor: ContactSensor = env.scene[sensor_name]
-  data = sensor.data
-  if data.force_history is not None:
-    # force_history: [B, N, H, 3]
-    force_mag = torch.norm(data.force_history, dim=-1)  # [B, N, H]
-    hit = (force_mag > force_threshold).any(dim=1)  # [B, H]
-    return hit.sum(dim=-1).float()  # [B]
-  assert data.found is not None
-  return data.found.squeeze(-1)
-
-
-def body_angular_velocity_penalty(
-  env: ManagerBasedRlEnv,
-  asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
-) -> torch.Tensor:
-  """Penalize excessive body angular velocities."""
-  asset: Entity = env.scene[asset_cfg.name]
-  ang_vel = asset.data.body_link_ang_vel_w[:, asset_cfg.body_ids, :]
-  ang_vel = ang_vel.squeeze(1)
-  ang_vel_xy = ang_vel[:, :2]  # Don't penalize z-angular velocity.
-  return torch.sum(torch.square(ang_vel_xy), dim=1)
-
-
 def angular_momentum_penalty(
   env: ManagerBasedRlEnv,
   sensor_name: str,
@@ -241,34 +189,6 @@ def feet_air_time(
       scale = (total_command > command_threshold).float()
       reward *= scale
   return reward
-
-
-def feet_clearance(
-  env: ManagerBasedRlEnv,
-  target_height: float,
-  height_sensor_name: str,
-  command_name: str | None = None,
-  command_threshold: float = 0.1,
-  asset_cfg: SceneEntityCfg = _DEFAULT_ASSET_CFG,
-) -> torch.Tensor:
-  """Penalize deviation from target clearance height, weighted by foot velocity."""
-  asset: Entity = env.scene[asset_cfg.name]
-  height_sensor = env.scene[height_sensor_name]
-  assert isinstance(height_sensor, TerrainHeightSensor)
-  foot_height = height_sensor.data.heights  # [B, N]
-  foot_vel_xy = asset.data.site_lin_vel_w[:, asset_cfg.site_ids, :2]  # [B, N, 2]
-  vel_norm = torch.norm(foot_vel_xy, dim=-1)  # [B, N]
-  delta = torch.abs(foot_height - target_height)  # [B, N]
-  cost = torch.sum(delta * vel_norm, dim=1)  # [B]
-  if command_name is not None:
-    command = env.command_manager.get_command(command_name)
-    if command is not None:
-      linear_norm = torch.norm(command[:, :2], dim=1)
-      angular_norm = torch.abs(command[:, 2])
-      total_command = linear_norm + angular_norm
-      active = (total_command > command_threshold).float()
-      cost = cost * active
-  return cost
 
 
 def feet_gait(

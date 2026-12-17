@@ -1,24 +1,39 @@
 #pragma once
 
+#include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <unitree/dds_wrapper/common/unitree_joystick.hpp>
 #include "joystick/joystick.h"
-#include <memory>
 
 
-class XBoxJoystick : public unitree::common::UnitreeJoystick
+class PhysicsJoystickBase : public unitree::common::UnitreeJoystick
 {
 public:
-    XBoxJoystick(std::string device, int bits = 15)
-	: unitree::common::UnitreeJoystick()
-	{
-		js_ = std::make_unique<Joystick>(device);
-		if(!js_->isFound()) {
-			std::cout << "Error: Joystick open failed." << std::endl;
-			exit(1);
-		}
+    PhysicsJoystickBase(const std::string& device, int bits)
+    : unitree::common::UnitreeJoystick()
+    {
+        js_ = std::make_unique<Joystick>(device);
+        if (!js_->isFound()) {
+            std::cerr << "Error: Joystick device '" << device << "' open failed." << std::endl;
+            exit(EXIT_FAILURE);
+        }
         max_value_ = 1 << (bits - 1);
-	}
+    }
+
+protected:
+    std::unique_ptr<Joystick> js_;
+    int max_value_;
+};
+
+
+class XBoxJoystick : public PhysicsJoystickBase
+{
+public:
+    XBoxJoystick(const std::string& device, int bits = 15)
+    : PhysicsJoystickBase(device, bits)
+    {
+    }
 
     void update() override
     {
@@ -28,7 +43,7 @@ public:
         LB(js_->button_[4]);
         RB(js_->button_[5]);
         A(js_->button_[0]);
-        B(js_->button_[1]); 
+        B(js_->button_[1]);
         X(js_->button_[2]);
         Y(js_->button_[3]);
         up(js_->axis_[7] < 0);
@@ -42,25 +57,16 @@ public:
         rx(double(js_->axis_[3]) / max_value_);
         ry(-double(js_->axis_[4]) / max_value_);
     }
-private:
-	std::unique_ptr<Joystick> js_;
-	int max_value_;
 };
 
 
-class SwitchJoystick : public unitree::common::UnitreeJoystick
+class SwitchJoystick : public PhysicsJoystickBase
 {
 public:
-    SwitchJoystick(std::string device, int bits = 15)
-	: unitree::common::UnitreeJoystick()
-	{
-		js_ = std::make_unique<Joystick>(device);
-		if(!js_->isFound()) {
-			std::cout << "Error: Joystick open failed." << std::endl;
-			exit(1);
-		}
-        max_value_ = 1 << (bits - 1);
-	}
+    SwitchJoystick(const std::string& device, int bits = 15)
+    : PhysicsJoystickBase(device, bits)
+    {
+    }
 
     void update() override
     {
@@ -70,7 +76,7 @@ public:
         LB(js_->button_[6]);
         RB(js_->button_[7]);
         A(js_->button_[0]);
-        B(js_->button_[1]); 
+        B(js_->button_[1]);
         X(js_->button_[3]);
         Y(js_->button_[4]);
         up(js_->axis_[7] < 0);
@@ -84,7 +90,4 @@ public:
         rx(double(js_->axis_[2]) / max_value_);
         ry(-double(js_->axis_[3]) / max_value_);
     }
-private:
-	std::unique_ptr<Joystick> js_;
-	int max_value_;
 };

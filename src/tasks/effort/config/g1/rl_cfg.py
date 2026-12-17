@@ -50,6 +50,7 @@ def _effort_runner_cfg(
       desired_kl=0.01,
       max_grad_norm=1.0,
     ),
+    logger="tensorboard",
     experiment_name=experiment_name,
     save_interval=100,
     num_steps_per_env=24,

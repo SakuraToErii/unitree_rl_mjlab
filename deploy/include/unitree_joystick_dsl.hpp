@@ -5,7 +5,7 @@
  * interactions in a human-readable format. It supports logical expressions
  * combining button states with AND (+), OR (|), NOT (!), and parentheses.
  * Example expressions:
- * 
+ *
  * --- Basic ---
  * - "A"                  # A is pressed
  * - "A.on_pressed"       # A is just pressed (single frame trigger)
@@ -193,8 +193,8 @@ inline const KeyBase& GetKey(const UnitreeJoystick& joy, std::string_view name_s
 // Atom syntax: name [ '(' number ['s'|'sec'|'secs'] ')' ] [ '.' (pressed|on_pressed|on_released) ]
 class Parser {
  public:
-  explicit Parser(std::string expr) : lex_(expr) { 
-    tok_ = lex_.Next(); 
+  explicit Parser(std::string expr) : lex_(expr) {
+    tok_ = lex_.Next();
   }
   std::unique_ptr<Node> Parse() {
     auto n = ParseOr();
@@ -256,6 +256,7 @@ class Parser {
     Eat(Token::kIdent);
 
     // Optional hold duration: name '(' number ['s'|'sec'|'secs'] ')'
+    bool has_hold = false;
     if (tok_.kind == Token::kLParen) {
       Eat(Token::kLParen);
       if (tok_.kind != Token::kNumber) throw std::runtime_error("Expected hold seconds number near pos=" + std::to_string(lex_.pos()));
@@ -273,6 +274,7 @@ class Parser {
       }
       Eat(Token::kRParen);
       a.field = Field::kHoldTimeGE;
+      has_hold = true;
     }
 
     // Optional explicit state
@@ -280,9 +282,9 @@ class Parser {
       Eat(Token::kDot);
       if (tok_.kind != Token::kIdent) throw std::runtime_error("Expected state after '.' near pos=" + std::to_string(lex_.pos()));
       const std::string st = tok_.text;
-      if (st == "on_pressed")      a.field = Field::kOnPressed;
-      else if (st == "on_released") a.field = Field::kOnReleased;
-      else if (st == "pressed")     a.field = Field::kPressed;
+      if (st == "on_pressed")        a.field = Field::kOnPressed;
+      else if (st == "on_released")  a.field = Field::kOnReleased;
+      else if (st == "pressed")      { if (!has_hold) a.field = Field::kPressed; }
       else throw std::runtime_error("Unknown field: " + st + " (allowed: pressed|on_pressed|on_released)");
       Eat(Token::kIdent);
     }

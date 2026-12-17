@@ -16,10 +16,7 @@ from mjlab.sensor import (
   ContactSensorCfg,
   ObjRef,
   RayCastSensorCfg,
-  RingPatternCfg,
-  TerrainHeightSensorCfg,
 )
-from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
 
 import src.tasks.effort.mdp as mdp
 from src.tasks.effort.config.g1.action_cfg import g1_effort_action_cfg
@@ -34,6 +31,8 @@ from src.tasks.effort.velocity_env_cfg import (
   enable_partial_actor_obs,
   make_effort_env_cfg,
 )
+from src.tasks.velocity.mdp.velocity_command import UniformVelocityCommandCfg
+from src.tasks.velocity.velocity_env_cfg import configure_foot_height_sensor
 
 # Every controlled joint except the four ankles, for ankle-blind actors.
 _G1_NO_ANKLE_JOINT_NAMES = (
@@ -52,7 +51,6 @@ def unitree_g1_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
   cfg.sim.mujoco.ccd_iterations = 500
   cfg.sim.contact_sensor_maxmatch = 500
-  cfg.sim.nconmax = 70
 
   cfg.scene.entities = {"robot": get_g1_effort_robot_cfg()}
 
@@ -64,18 +62,9 @@ def unitree_g1_rough_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
       sensor.frame.name = "pelvis"
 
   site_names = ("left_foot", "right_foot")
-  geom_names = tuple(
-    f"{side}_foot{i}_collision" for side in ("left", "right") for i in range(1, 8)
-  )
+  geom_names = (r"^(left|right)_foot[1-5]_collision$",)
 
-  for sensor in cfg.scene.sensors or ():
-    if sensor.name == "foot_height_scan":
-      assert isinstance(sensor, TerrainHeightSensorCfg)
-      sensor.frame = tuple(
-        ObjRef(type="site", name=site_name, entity="robot")
-        for site_name in site_names
-      )
-      sensor.pattern = RingPatternCfg.single_ring(radius=0.03, num_samples=6)
+  configure_foot_height_sensor(cfg, site_names)
 
   feet_ground_cfg = ContactSensorCfg(
     name="feet_ground_contact",
@@ -183,10 +172,13 @@ def unitree_g1_flat_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
   # Remove raycast sensor and height scan (no terrain to scan).
   cfg.scene.sensors = tuple(
-    s for s in (cfg.scene.sensors or ()) if s.name != "terrain_scan"
+    s for s in (cfg.scene.sensors or ())
+    if s.name not in ("terrain_scan", "foot_height_scan")
   )
   del cfg.observations["actor"].terms["height_scan"]
   del cfg.observations["critic"].terms["height_scan"]
+  cfg.observations["critic"].terms["foot_height"].params.pop("sensor_name")
+  cfg.rewards["foot_clearance"].params.pop("height_sensor_name")
 
   # Disable terrain curriculum (not present in play mode since rough clears all).
   cfg.curriculum.pop("terrain_levels", None)

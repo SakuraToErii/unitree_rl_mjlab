@@ -1,12 +1,12 @@
 """Script to list mjlab environments."""
 
-import tyro
-from prettytable import PrettyTable
-
 import mjlab
 import mjlab.tasks  # noqa: F401
-import src.tasks
+import tyro
 from mjlab.tasks.registry import list_tasks
+from prettytable import PrettyTable
+
+import src.tasks  # noqa: F401
 
 
 def list_environments(keyword: str | None = None):
