@@ -35,6 +35,8 @@ class EffortOnPolicyRunner(MjlabOnPolicyRunner):
         gpu_world_size=self.gpu_world_size,
         gpu_global_rank=self.gpu_global_rank,
         device=device,
+        policy=self.alg.get_policy(),
+        critic=getattr(self.alg, "_raw_critic", self.alg.critic),
       )
 
   def save(self, path: str, infos: dict[str, Any] | None = None) -> None:
@@ -44,7 +46,11 @@ class EffortOnPolicyRunner(MjlabOnPolicyRunner):
       self.export_policy_to_onnx(str(policy_dir), filename)
       use_wandb = self.logger.logger_type in ("wandb", "WandbLogWriter")
       run_name = wandb.run.name if use_wandb and wandb.run else "local"
-      metadata = get_effort_metadata(self.env.unwrapped, run_name or "local")
+      metadata = get_effort_metadata(
+        self.env.unwrapped,
+        run_name or "local",
+        obs_groups=tuple(self.alg.get_policy().obs_groups),
+      )
       attach_metadata_to_onnx(str(onnx_path), metadata)
       if use_wandb and self.cfg["upload_model"]:
         wandb.save(str(onnx_path), base_path=str(policy_dir))

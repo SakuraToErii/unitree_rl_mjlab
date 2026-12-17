@@ -7,6 +7,7 @@ from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs import mdp as envs_mdp
 from mjlab.envs.mdp.actions import JointEffortActionCfg
 from mjlab.managers.event_manager import EventTermCfg
+from mjlab.managers.observation_manager import ObservationGroupCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.sensor import (
@@ -46,15 +47,22 @@ class G1EffortTask:
 
   terrain: Literal["Flat", "Rough"] = "Flat"
   actor_obs: Literal["full", "no_imu", "no_ankle"] = "full"
-  encoder: Literal["MLP", "TimeMHA"] = "MLP"
-  history_length: Literal[1, 5] = 5
+  encoder: Literal["MLP", "ChronoAttn"] = "MLP"
+  history_length: Literal[1, 5, 6] | None = None
   command_curriculum: bool = True
+  privileged_critic: bool = True
 
   def __post_init__(self) -> None:
+    if self.history_length is None:
+      # ChronoAttn defaults to T=5 past (o, a) tokens plus the current observation.
+      object.__setattr__(
+        self, "history_length", 6 if self.encoder == "ChronoAttn" else 5
+      )
+    assert self.history_length is not None
     if self.terrain == "Rough" and self.actor_obs != "full":
       raise ValueError("Rough tasks require the full actor with height scan.")
-    if self.encoder == "TimeMHA" and self.history_length < 2:
-      raise ValueError("TimeMHA requires at least two observation frames.")
+    if self.encoder == "ChronoAttn" and self.history_length < 2:
+      raise ValueError("ChronoAttn requires at least two observation frames.")
 
   @property
   def task_id(self) -> str:
@@ -66,13 +74,15 @@ class G1EffortTask:
     scan = "-HeightScan" if self.terrain == "Rough" else ""
     terrain_curriculum = "-TerrainCurr" if self.terrain == "Rough" else ""
     command = "CmdCurr" if self.command_curriculum else "NoCurr"
+    critic = "" if self.privileged_critic else "-NoPrivCritic"
     return (
       f"Unitree-G1-Effort-0PD-{self.terrain}-{observations}{scan}"
-      f"-H{self.history_length}-{self.encoder}-L1Pose-{command}{terrain_curriculum}"
+      f"-H{self.history_length}-{self.encoder}-L1Pose-{command}{terrain_curriculum}{critic}"
     )
 
 
 def _g1_base_env_cfg(task: G1EffortTask, *, play: bool) -> ManagerBasedRlEnvCfg:
+  assert task.history_length is not None
   cfg = make_effort_env_cfg(
     history_length=task.history_length, flatten_actor_history=task.encoder == "MLP"
   )
@@ -187,13 +197,32 @@ def _g1_base_env_cfg(task: G1EffortTask, *, play: bool) -> ManagerBasedRlEnvCfg:
   return cfg
 
 
+def _configure_observation_groups(
+  cfg: ManagerBasedRlEnvCfg, task: G1EffortTask
+) -> None:
+  """Split action history after selecting the actor's state terms."""
+  assert task.history_length is not None
+  if task.encoder == "ChronoAttn":
+    cfg.observations["actions"] = ObservationGroupCfg(
+      terms={"actions": cfg.observations["actor"].terms.pop("actions")},
+      concatenate_terms=True,
+      enable_corruption=False,
+      history_length=task.history_length,
+      flatten_history_dim=False,
+    )
+  if not task.privileged_critic:
+    cfg.observations.pop("critic", None)
+
+
 def unitree_g1_rough_env_cfg(
   task: G1EffortTask, *, play: bool = False
 ) -> ManagerBasedRlEnvCfg:
   """Create Unitree G1 rough terrain absolute-effort configuration."""
   if task.terrain != "Rough":
     raise ValueError(f"Expected a Rough task, received {task.task_id}.")
-  return _g1_base_env_cfg(task, play=play)
+  cfg = _g1_base_env_cfg(task, play=play)
+  _configure_observation_groups(cfg, task)
+  return cfg
 
 
 def unitree_g1_flat_env_cfg(
@@ -246,4 +275,5 @@ def unitree_g1_flat_env_cfg(
     twist_cmd.ranges.lin_vel_y = (-0.5, 0.5)
     twist_cmd.ranges.ang_vel_z = (-0.5, 0.5)
 
+  _configure_observation_groups(cfg, task)
   return cfg

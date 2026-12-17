@@ -8,16 +8,18 @@ from mjlab.rl import (
 
 from src.tasks.effort.config.g1.env_cfgs import G1EffortTask
 from src.tasks.effort.rl.model_cfg import (
-  ResidualMhaModelCfg,
+  ChronoActorModelCfg,
+  ChronoCriticModelCfg,
   ResidualMlpModelCfg,
 )
 
 
 def unitree_g1_ppo_runner_cfg(task: G1EffortTask) -> RslRlOnPolicyRunnerCfg:
-  """Use one checkpoint directory for each registered actor and observation layout."""
+  """Use one checkpoint directory for each registered actor and critic layout."""
+  assert task.history_length is not None
   actor: ResidualMlpModelCfg
-  if task.encoder == "TimeMHA":
-    actor = ResidualMhaModelCfg(history_length=task.history_length)
+  if task.encoder == "ChronoAttn":
+    actor = ChronoActorModelCfg(history_length=task.history_length)
   else:
     actor = ResidualMlpModelCfg()
   actor.hidden_dims = (512, 256, 128)
@@ -27,13 +29,23 @@ def unitree_g1_ppo_runner_cfg(task: G1EffortTask) -> RslRlOnPolicyRunnerCfg:
     "std_type": "scalar",
     "std_range": (1e-3, 2.0),
   }
+  critic: RslRlModelCfg
+  if task.encoder == "ChronoAttn" and not task.privileged_critic:
+    critic = ChronoCriticModelCfg(history_length=task.history_length)
+  else:
+    critic = RslRlModelCfg()
+  critic.hidden_dims = (512, 256, 128)
+  critic.activation = "elu"
+  critic.obs_normalization = True
+  actor_groups = ("actor", "actions") if task.encoder == "ChronoAttn" else ("actor",)
+  obs_groups = {
+    "actor": actor_groups,
+    "critic": ("critic",) if task.privileged_critic else actor_groups,
+  }
   return RslRlOnPolicyRunnerCfg(
     actor=actor,
-    critic=RslRlModelCfg(
-      hidden_dims=(512, 256, 128),
-      activation="elu",
-      obs_normalization=True,
-    ),
+    critic=critic,
+    obs_groups=obs_groups,
     algorithm=RslRlPpoAlgorithmCfg(
       value_loss_coef=1.0,
       use_clipped_value_loss=True,
@@ -52,5 +64,5 @@ def unitree_g1_ppo_runner_cfg(task: G1EffortTask) -> RslRlOnPolicyRunnerCfg:
     experiment_name=task.task_id.removeprefix("Unitree-").replace("-", "_").lower(),
     save_interval=100,
     num_steps_per_env=24,
-    max_iterations=10_000 if task.encoder == "TimeMHA" else 50_000,
+    max_iterations=10_000 if task.encoder == "ChronoAttn" else 50_000,
   )

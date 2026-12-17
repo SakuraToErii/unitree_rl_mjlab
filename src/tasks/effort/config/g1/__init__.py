@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from mjlab.tasks.registry import register_mjlab_task
 
 from src.tasks.effort.config.g1.env_cfgs import (
@@ -8,6 +10,14 @@ from src.tasks.effort.config.g1.env_cfgs import (
 from src.tasks.effort.config.g1.rl_cfg import unitree_g1_ppo_runner_cfg
 from src.tasks.effort.rl.runner import EffortOnPolicyRunner
 
+_CHRONO_ATTN_TASKS = (
+  G1EffortTask(terrain="Rough", encoder="ChronoAttn"),
+  G1EffortTask(encoder="ChronoAttn"),
+  G1EffortTask(actor_obs="no_imu", encoder="ChronoAttn"),
+  G1EffortTask(actor_obs="no_ankle", encoder="ChronoAttn"),
+  G1EffortTask(actor_obs="no_ankle", encoder="ChronoAttn", command_curriculum=False),
+)
+
 for task in (
   G1EffortTask(terrain="Rough"),
   G1EffortTask(),
@@ -15,11 +25,8 @@ for task in (
   G1EffortTask(actor_obs="no_ankle"),
   G1EffortTask(actor_obs="no_ankle", command_curriculum=False),
   G1EffortTask(actor_obs="no_ankle", history_length=1, command_curriculum=False),
-  G1EffortTask(terrain="Rough", encoder="TimeMHA"),
-  G1EffortTask(encoder="TimeMHA"),
-  G1EffortTask(actor_obs="no_imu", encoder="TimeMHA"),
-  G1EffortTask(actor_obs="no_ankle", encoder="TimeMHA"),
-  G1EffortTask(actor_obs="no_ankle", encoder="TimeMHA", command_curriculum=False),
+  *_CHRONO_ATTN_TASKS,
+  *(replace(t, privileged_critic=False) for t in _CHRONO_ATTN_TASKS),
 ):
   make_env = (
     unitree_g1_rough_env_cfg if task.terrain == "Rough" else unitree_g1_flat_env_cfg

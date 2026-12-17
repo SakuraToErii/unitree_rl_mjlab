@@ -106,7 +106,7 @@ class RepoContractsTest(unittest.TestCase):
     with self.assertRaises(ValueError):
       G1EffortTask(terrain="Rough", actor_obs="no_ankle")
     with self.assertRaises(ValueError):
-      G1EffortTask(encoder="TimeMHA", history_length=1)
+      G1EffortTask(encoder="ChronoAttn", history_length=1)
 
   def test_all_effort_tasks_play_and_nocurr_contracts(self) -> None:
     effort_ids = sorted(t for t in list_tasks() if "-Effort-" in t)

@@ -8,22 +8,26 @@ import sys
 import tempfile
 import unittest
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import mujoco
+import onnxruntime
 import torch
 from mjlab.actuator import IdealPdActuatorCfg
 from mjlab.entity import Entity
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.envs.mdp.actions import JointEffortActionCfg, JointPositionActionCfg
 from mjlab.managers.action_manager import ActionTerm
+from mjlab.rl import RslRlModelCfg, RslRlVecEnvWrapper
 from mjlab.rl.exporter_utils import get_base_metadata
-from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg
+from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg, load_runner_cls
 from mjlab.utils.lab_api.string import resolve_matching_names_values
+from rsl_rl.models import MLPModel
 from rsl_rl.utils import resolve_callable
+from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 from tensordict import TensorDict
 
 import src.tasks  # noqa: F401
@@ -48,11 +52,15 @@ from src.tasks.effort.config.g1.g1_constants import (
   EFFORT_STANDING_ROOT_HEIGHT,
   get_g1_effort_robot_cfg,
 )
+from src.tasks.effort.config.g1.rl_cfg import unitree_g1_ppo_runner_cfg
+from src.tasks.effort.rl.exporter import get_effort_metadata
+from src.tasks.effort.rl.model_cfg import ChronoCriticModelCfg
 from src.tasks.effort.rl.models import (
-  ResidualMhaModel,
+  ChronoActorModel,
+  ChronoCriticModel,
   ResidualMlpModel,
 )
-from src.tasks.effort.rl.exporter import get_effort_metadata
+from src.tasks.effort.rl.runner import EffortOnPolicyRunner
 from src.tasks.effort.rl.training_metrics import (
   EffortLogger,
   append_training_metrics,
@@ -60,28 +68,35 @@ from src.tasks.effort.rl.training_metrics import (
 )
 
 G1_FLAT_MLP = "Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-MLP-L1Pose-CmdCurr"
-G1_EFFORT_TASK_IDS = (
+G1_PRIVILEGED_TASK_IDS = (
   "Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-MLP-L1Pose-CmdCurr-TerrainCurr",
   G1_FLAT_MLP,
   "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H1-MLP-L1Pose-NoCurr",
-  "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr",
-  "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr",
-  "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-NoCurr",
-  "Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-TimeMHA-L1Pose-CmdCurr-TerrainCurr",
-  "Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-TimeMHA-L1Pose-CmdCurr",
+  "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-CmdCurr",
+  "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-CmdCurr",
+  "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-NoCurr",
+  "Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H6-ChronoAttn-L1Pose-CmdCurr-TerrainCurr",
+  "Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H6-ChronoAttn-L1Pose-CmdCurr",
 )
+G1_NO_PRIV_CRITIC_IDS = tuple(
+  task_id + "-NoPrivCritic"
+  for task_id in G1_PRIVILEGED_TASK_IDS
+  if "-ChronoAttn-" in task_id
+)
+G1_EFFORT_TASK_IDS = G1_PRIVILEGED_TASK_IDS + G1_NO_PRIV_CRITIC_IDS
 
 # Every effort task id must spell out its actor observations, history, encoder,
-# reward, and curriculum in this order; see G1EffortTask.task_id.
+# reward, curriculum and optional critic suffix in this order.
 _EFFORT_TASK_ID = re.compile(
   r"Unitree-G1-Effort-0PD-(?P<terrain>Flat|Rough)"
   r"-(?P<imu>IMU|NoIMU)-(?P<jpos>JPos|JPosNoAnkle)-(?P<jvel>JVel|NoJVel)"
   r"-(?P<phase>Phase|NoPhase)(?P<scan>-HeightScan)?"
-  r"-(?P<history>H1|H5)-(?P<encoder>MLP|TimeMHA)"
+  r"-(?P<history>H1|H5|H6)-(?P<encoder>MLP|ChronoAttn)"
   r"-L1Pose-(?P<cmd>CmdCurr|NoCurr)(?P<terrain_curr>-TerrainCurr)?"
+  r"(?P<no_priv>-NoPrivCritic)?"
 )
 
 _G1_ANKLE_JOINTS = (
@@ -151,6 +166,7 @@ for task_id in sys.argv[1:]:
     load_env_cfg(task_id)
     load_env_cfg(task_id, play=True)
     resolve_callable(load_rl_cfg(task_id).actor.class_name)
+    resolve_callable(load_rl_cfg(task_id).critic.class_name)
     assert load_runner_cls(task_id)
 """,
           *G1_EFFORT_TASK_IDS,
@@ -193,7 +209,7 @@ for task_id in sys.argv[1:]:
     robot = Entity(get_g1_effort_robot_cfg())
     encoder_models = {
       "MLP": ":ResidualMlpModel",
-      "TimeMHA": ":ResidualMhaModel",
+      "ChronoAttn": ":ChronoActorModel",
     }
 
     for task_id in sorted(effort_task_ids):
@@ -204,12 +220,25 @@ for task_id in sys.argv[1:]:
         rl_cfg = load_rl_cfg(task_id)
         actor_obs = cfg.observations["actor"]
         terms = set(actor_obs.terms)
+        chrono = match["encoder"] == "ChronoAttn"
+        actor_groups = ("actor", "actions") if chrono else ("actor",)
+        action_terms = () if chrono else ("actions",)
+        self.assertEqual("actions" in terms, not chrono)
+        self.assertEqual("actions" in cfg.observations, chrono)
         if match["imu"] == "NoIMU":
-          self.assertEqual(tuple(actor_obs.terms), ("command", "joint_pos", "actions"))
+          self.assertEqual(
+            tuple(actor_obs.terms), ("command", "joint_pos", *action_terms)
+          )
         elif match["jpos"] == "JPosNoAnkle":
           self.assertEqual(
             tuple(actor_obs.terms),
-            ("base_ang_vel", "projected_gravity", "command", "joint_pos", "actions"),
+            (
+              "base_ang_vel",
+              "projected_gravity",
+              "command",
+              "joint_pos",
+              *action_terms,
+            ),
           )
 
         assert cfg.scene.terrain is not None
@@ -235,23 +264,38 @@ for task_id in sys.argv[1:]:
         self.assertEqual("phase" in terms, match["phase"] == "Phase")
         self.assertEqual("height_scan" in terms, match["scan"] is not None)
         scan = ("height_scan",) if match["scan"] else ()
-        self.assertEqual(
-          tuple(cfg.observations["critic"].terms),
-          (
-            "base_ang_vel",
-            "projected_gravity",
-            "command",
-            "phase",
-            "joint_pos",
-            "joint_vel",
-            "actions",
-            *scan,
-            "base_lin_vel",
-            "foot_height",
-            "foot_air_time",
-            "foot_contact",
-            "foot_contact_forces",
-          ),
+        privileged_terms = (
+          "base_ang_vel",
+          "projected_gravity",
+          "command",
+          "phase",
+          "joint_pos",
+          "joint_vel",
+          "actions",
+          *scan,
+          "base_lin_vel",
+          "foot_height",
+          "foot_air_time",
+          "foot_contact",
+          "foot_contact_forces",
+        )
+        if match["no_priv"]:
+          self.assertNotIn("critic", cfg.observations)
+          self.assertEqual(
+            rl_cfg.obs_groups, {"actor": actor_groups, "critic": actor_groups}
+          )
+        else:
+          critic_obs = cfg.observations["critic"]
+          self.assertEqual(tuple(critic_obs.terms), privileged_terms)
+          self.assertEqual(critic_obs.history_length, actor_obs.history_length)
+          self.assertFalse(critic_obs.enable_corruption)
+          self.assertTrue(critic_obs.flatten_history_dim)
+          self.assertEqual(
+            rl_cfg.obs_groups, {"actor": actor_groups, "critic": ("critic",)}
+          )
+        self.assertIs(
+          resolve_callable(rl_cfg.critic.class_name),
+          ChronoCriticModel if match["no_priv"] else MLPModel,
         )
         self.assertEqual(actor_obs.history_length, int(match["history"][1:]))
         self.assertTrue(
@@ -595,28 +639,89 @@ for task_id in sys.argv[1:]:
       torch.full((2,), 0.02**2),
     )
 
-  def test_mha_variants_only_add_observation_history(self) -> None:
-    for task_id in G1_EFFORT_TASK_IDS:
-      if "-TimeMHA-" not in task_id:
+  def test_chrono_variants_split_action_history_from_state(self) -> None:
+    for task_id in G1_PRIVILEGED_TASK_IDS:
+      if "-ChronoAttn-" not in task_id:
         continue
-      base_cfg = load_env_cfg(task_id.replace("-TimeMHA-", "-MLP-"))
-      mha_cfg = load_env_cfg(task_id)
-      self.assertEqual(base_cfg.rewards, mha_cfg.rewards)
-      self.assertEqual(base_cfg.curriculum, mha_cfg.curriculum)
+      base_cfg = load_env_cfg(task_id.replace("-H6-ChronoAttn-", "-H5-MLP-"))
+      chrono_cfg = load_env_cfg(task_id)
+      self.assertEqual(base_cfg.rewards, chrono_cfg.rewards)
+      self.assertEqual(base_cfg.curriculum, chrono_cfg.curriculum)
+      state_terms = base_cfg.observations["actor"].terms.copy()
+      action_term = state_terms.pop("actions")
+      self.assertEqual(chrono_cfg.observations["actor"].terms, state_terms)
       self.assertEqual(
-        base_cfg.observations["actor"].terms, mha_cfg.observations["actor"].terms
+        tuple(chrono_cfg.observations["actor"].terms), tuple(state_terms)
       )
+      actions = chrono_cfg.observations["actions"]
+      self.assertEqual(actions.terms, {"actions": action_term})
+      self.assertIs(action_term.func, mdp.last_action)
+      self.assertTrue(actions.concatenate_terms)
+      self.assertFalse(actions.enable_corruption)
+      self.assertEqual(actions.history_length, 6)
+      self.assertFalse(actions.flatten_history_dim)
       self.assertEqual(
-        base_cfg.observations["critic"].terms, mha_cfg.observations["critic"].terms
+        base_cfg.observations["critic"].terms, chrono_cfg.observations["critic"].terms
       )
       self.assertEqual(base_cfg.observations["actor"].history_length, 5)
       self.assertTrue(base_cfg.observations["actor"].flatten_history_dim)
       self.assertEqual(base_cfg.observations["critic"].history_length, 5)
       self.assertTrue(base_cfg.observations["critic"].flatten_history_dim)
-      self.assertEqual(mha_cfg.observations["actor"].history_length, 5)
-      self.assertFalse(mha_cfg.observations["actor"].flatten_history_dim)
-      self.assertEqual(mha_cfg.observations["critic"].history_length, 5)
-      self.assertTrue(mha_cfg.observations["critic"].flatten_history_dim)
+      self.assertEqual(chrono_cfg.observations["actor"].history_length, 6)
+      self.assertFalse(chrono_cfg.observations["actor"].flatten_history_dim)
+      self.assertEqual(chrono_cfg.observations["critic"].history_length, 6)
+      self.assertTrue(chrono_cfg.observations["critic"].flatten_history_dim)
+
+      no_priv = load_env_cfg(task_id + "-NoPrivCritic")
+      self.assertEqual(no_priv.rewards, base_cfg.rewards)
+      self.assertEqual(no_priv.curriculum, base_cfg.curriculum)
+      self.assertEqual(no_priv.observations["actor"], chrono_cfg.observations["actor"])
+      self.assertNotIn("critic", no_priv.observations)
+
+  def test_nonprivileged_critic_shares_actor_observation_stream(self) -> None:
+    privileged = {
+      "base_lin_vel",
+      "foot_height",
+      "foot_air_time",
+      "foot_contact",
+      "foot_contact_forces",
+    }
+    for task_id in G1_NO_PRIV_CRITIC_IDS:
+      rl_cfg = load_rl_cfg(task_id)
+      self.assertEqual(
+        rl_cfg.obs_groups,
+        {"actor": ("actor", "actions"), "critic": ("actor", "actions")},
+      )
+      for play in (False, True):
+        with self.subTest(task_id=task_id, play=play):
+          cfg = load_env_cfg(task_id, play=play)
+          actor = cfg.observations["actor"]
+          base = load_env_cfg(task_id.removesuffix("-NoPrivCritic"), play=play)
+          self.assertEqual(actor, base.observations["actor"])
+          self.assertEqual(cfg.observations["actions"], base.observations["actions"])
+          self.assertNotIn("critic", cfg.observations)
+          self.assertEqual(
+            cfg.rewards["foot_clearance"], base.rewards["foot_clearance"]
+          )
+          self.assertEqual(actor.enable_corruption, not play)
+          self.assertFalse(actor.flatten_history_dim)
+          self.assertTrue(privileged.isdisjoint(actor.terms))
+          self.assertIsNotNone(actor.terms["joint_pos"].noise)
+          self.assertTrue(actor.terms["joint_pos"].params["biased"])
+
+  def test_nonprivileged_mlp_shares_flattened_actor_history(self) -> None:
+    task = G1EffortTask(actor_obs="no_imu", privileged_critic=False)
+    cfg = unitree_g1_flat_env_cfg(task)
+    actor = cfg.observations["actor"]
+    self.assertNotIn("critic", cfg.observations)
+    self.assertEqual(tuple(actor.terms), ("command", "joint_pos", "actions"))
+    self.assertTrue(actor.flatten_history_dim)
+    self.assertEqual(actor.history_length, 5)
+    self.assertTrue(actor.enable_corruption)
+    self.assertIsNotNone(actor.terms["joint_pos"].noise)
+    rl_cfg = unitree_g1_ppo_runner_cfg(task)
+    self.assertEqual(rl_cfg.obs_groups, {"actor": ("actor",), "critic": ("actor",)})
+    self.assertEqual(rl_cfg.critic, load_rl_cfg(G1_FLAT_MLP).critic)
 
   def test_noimu_actor_keeps_command_joint_position_and_previous_action(self) -> None:
     cfg = load_env_cfg(
@@ -640,18 +745,18 @@ for task_id in sys.argv[1:]:
     self.assertEqual(cfg.observations["actor"].history_length, 5)
     self.assertTrue(cfg.observations["actor"].flatten_history_dim)
 
-    mha_cfg = load_env_cfg(
-      "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr"
+    chrono_cfg = load_env_cfg(
+      "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-CmdCurr"
     )
     self.assertEqual(
-      set(mha_cfg.observations["actor"].terms),
-      {"joint_pos", "command", "actions"},
+      set(chrono_cfg.observations["actor"].terms),
+      {"joint_pos", "command"},
     )
-    self.assertFalse(mha_cfg.observations["actor"].flatten_history_dim)
+    self.assertFalse(chrono_cfg.observations["actor"].flatten_history_dim)
     self.assertTrue(
       load_rl_cfg(
-        "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr"
-      ).actor.class_name.endswith(":ResidualMhaModel")
+        "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-CmdCurr"
+      ).actor.class_name.endswith(":ChronoActorModel")
     )
 
   def test_imu_noankle_actor_keeps_imu_and_drops_ankle_encoders(
@@ -664,8 +769,8 @@ for task_id in sys.argv[1:]:
       "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
       play=True,
     )
-    mha_cfg = load_env_cfg(
-      "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr"
+    chrono_cfg = load_env_cfg(
+      "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-CmdCurr"
     )
 
     self.assertEqual(
@@ -697,7 +802,7 @@ for task_id in sys.argv[1:]:
     self.assertEqual(cfg.curriculum, flat_cfg.curriculum)
     self.assertIn("command_vel", cfg.curriculum)
     self.assertEqual(play_cfg.curriculum, {})
-    self.assertEqual(mha_cfg.curriculum, cfg.curriculum)
+    self.assertEqual(chrono_cfg.curriculum, cfg.curriculum)
     stages = cfg.curriculum["command_vel"].params["velocity_stages"]
     self.assertEqual(stages[1]["step"], 20000 * 24)
     self.assertEqual(stages[2]["step"], 30000 * 24)
@@ -721,16 +826,15 @@ for task_id in sys.argv[1:]:
     self.assertEqual(twist_cmd.ranges.ang_vel_z, (-1.0, 1.0))
 
     self.assertEqual(
-      set(mha_cfg.observations["actor"].terms),
+      set(chrono_cfg.observations["actor"].terms),
       {
         "base_ang_vel",
         "projected_gravity",
         "joint_pos",
         "command",
-        "actions",
       },
     )
-    self.assertFalse(mha_cfg.observations["actor"].flatten_history_dim)
+    self.assertFalse(chrono_cfg.observations["actor"].flatten_history_dim)
     self.assertTrue(
       load_rl_cfg(
         "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr"
@@ -738,8 +842,8 @@ for task_id in sys.argv[1:]:
     )
     self.assertTrue(
       load_rl_cfg(
-        "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr"
-      ).actor.class_name.endswith(":ResidualMhaModel")
+        "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-CmdCurr"
+      ).actor.class_name.endswith(":ChronoActorModel")
     )
     no_curr_mlp = load_env_cfg(
       "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr"
@@ -785,24 +889,24 @@ for task_id in sys.argv[1:]:
         "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H1-MLP-L1Pose-NoCurr"
       ).actor.class_name.endswith(":ResidualMlpModel")
     )
-    no_curr_mha = load_env_cfg(
-      "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-NoCurr"
+    no_curr_chrono = load_env_cfg(
+      "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-NoCurr"
     )
-    self.assertNotIn("command_vel", no_curr_mha.curriculum)
-    self.assertNotIn("terrain_levels", no_curr_mha.curriculum)
-    self.assertEqual(no_curr_mha.commands["twist"].ranges.lin_vel_x, (-2.0, 2.0))
-    self.assertEqual(no_curr_mha.commands["twist"].ranges.lin_vel_y, (-1.0, 1.0))
-    self.assertEqual(no_curr_mha.commands["twist"].ranges.ang_vel_z, (-1.0, 1.0))
+    self.assertNotIn("command_vel", no_curr_chrono.curriculum)
+    self.assertNotIn("terrain_levels", no_curr_chrono.curriculum)
+    self.assertEqual(no_curr_chrono.commands["twist"].ranges.lin_vel_x, (-2.0, 2.0))
+    self.assertEqual(no_curr_chrono.commands["twist"].ranges.lin_vel_y, (-1.0, 1.0))
+    self.assertEqual(no_curr_chrono.commands["twist"].ranges.ang_vel_z, (-1.0, 1.0))
     self.assertEqual(
-      set(no_curr_mha.observations["actor"].terms),
-      set(mha_cfg.observations["actor"].terms),
+      set(no_curr_chrono.observations["actor"].terms),
+      set(chrono_cfg.observations["actor"].terms),
     )
-    self.assertEqual(no_curr_mha.observations["actor"].history_length, 5)
-    self.assertFalse(no_curr_mha.observations["actor"].flatten_history_dim)
+    self.assertEqual(no_curr_chrono.observations["actor"].history_length, 6)
+    self.assertFalse(no_curr_chrono.observations["actor"].flatten_history_dim)
     self.assertTrue(
       load_rl_cfg(
-        "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-NoCurr"
-      ).actor.class_name.endswith(":ResidualMhaModel")
+        "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-NoCurr"
+      ).actor.class_name.endswith(":ChronoActorModel")
     )
 
   def test_all_effort_variants_use_joint_effort_actions(self) -> None:
@@ -821,9 +925,9 @@ for task_id in sys.argv[1:]:
         self.assertAlmostEqual(scale, EFFORT_ACTION_SCALE_FRACTION * hi)
       self.assertIn("nan_detection", cfg.terminations)
 
-  def test_ppo_configs_use_effort_initialization_and_mha_model(self) -> None:
+  def test_ppo_configs_use_effort_initialization_and_chrono_model(self) -> None:
     ppo_cfg = load_rl_cfg(G1_FLAT_MLP)
-    mha_cfg = load_rl_cfg(G1_FLAT_MLP.replace("-MLP-", "-TimeMHA-"))
+    chrono_cfg = load_rl_cfg(G1_FLAT_MLP.replace("-H5-MLP-", "-H6-ChronoAttn-"))
     expected_distribution = {
       "class_name": "GaussianDistribution",
       "init_std": 1.0,
@@ -832,28 +936,64 @@ for task_id in sys.argv[1:]:
     }
 
     self.assertTrue(ppo_cfg.actor.class_name.endswith(":ResidualMlpModel"))
-    self.assertTrue(mha_cfg.actor.class_name.endswith(":ResidualMhaModel"))
+    self.assertTrue(chrono_cfg.actor.class_name.endswith(":ChronoActorModel"))
     self.assertIs(resolve_callable(ppo_cfg.actor.class_name), ResidualMlpModel)
-    self.assertIs(resolve_callable(mha_cfg.actor.class_name), ResidualMhaModel)
+    self.assertIs(resolve_callable(chrono_cfg.actor.class_name), ChronoActorModel)
     self.assertEqual(ppo_cfg.actor.distribution_cfg, expected_distribution)
-    self.assertEqual(mha_cfg.actor.distribution_cfg, expected_distribution)
+    self.assertEqual(chrono_cfg.actor.distribution_cfg, expected_distribution)
     self.assertTrue(ppo_cfg.actor.obs_normalization)
-    self.assertTrue(mha_cfg.actor.obs_normalization)
+    self.assertTrue(chrono_cfg.actor.obs_normalization)
     self.assertTrue(ppo_cfg.critic.obs_normalization)
-    self.assertTrue(mha_cfg.critic.obs_normalization)
+    self.assertTrue(chrono_cfg.critic.obs_normalization)
     self.assertIsNone(ppo_cfg.clip_actions)
-    self.assertIsNone(mha_cfg.clip_actions)
+    self.assertIsNone(chrono_cfg.clip_actions)
     self.assertEqual(ppo_cfg.algorithm.entropy_coef, 0.001)
-    self.assertEqual(mha_cfg.algorithm.entropy_coef, 0.001)
+    self.assertEqual(chrono_cfg.algorithm.entropy_coef, 0.001)
     self.assertEqual(ppo_cfg.max_iterations, 50_000)
-    self.assertEqual(mha_cfg.max_iterations, 10_000)
+    self.assertEqual(chrono_cfg.max_iterations, 10_000)
 
-    serialized_mha_cfg = asdict(mha_cfg)
-    self.assertEqual(serialized_mha_cfg["actor"]["history_length"], 5)
-    self.assertEqual(serialized_mha_cfg["actor"]["num_heads"], 4)
+    serialized_chrono_cfg = asdict(chrono_cfg)
+    self.assertEqual(serialized_chrono_cfg["actor"]["history_length"], 6)
+    self.assertEqual(serialized_chrono_cfg["actor"]["num_heads"], 8)
+    self.assertEqual(serialized_chrono_cfg["actor"]["encoder_hidden_dim"], 128)
+    self.assertEqual(serialized_chrono_cfg["actor"]["token_hidden_dim"], 256)
 
     for task_id in G1_EFFORT_TASK_IDS:
       registered_cfg = load_rl_cfg(task_id)
+      critic = registered_cfg.critic
+      self.assertEqual(critic.hidden_dims, (512, 256, 128))
+      self.assertEqual(critic.activation, "elu")
+      self.assertIsNone(critic.distribution_cfg)
+      if task_id.endswith("-NoPrivCritic"):
+        self.assertIsInstance(critic, ChronoCriticModelCfg)
+        self.assertEqual(critic.history_length, registered_cfg.actor.history_length)
+        self.assertEqual(critic.encoder_hidden_dim, 128)
+        self.assertEqual(critic.token_hidden_dim, 256)
+        self.assertEqual(critic.num_heads, 8)
+        self.assertEqual(
+          registered_cfg.obs_groups,
+          {"actor": ("actor", "actions"), "critic": ("actor", "actions")},
+        )
+        original = load_rl_cfg(task_id.removesuffix("-NoPrivCritic"))
+        self.assertEqual(
+          replace(
+            registered_cfg,
+            critic=original.critic,
+            obs_groups=original.obs_groups,
+            experiment_name=original.experiment_name,
+          ),
+          original,
+        )
+      else:
+        self.assertEqual(
+          critic,
+          RslRlModelCfg(
+            hidden_dims=(512, 256, 128), activation="elu", obs_normalization=True
+          ),
+        )
+      if "-ChronoAttn-" in task_id:
+        self.assertEqual(registered_cfg.actor, chrono_cfg.actor, task_id)
+        self.assertIs(load_runner_cls(task_id), EffortOnPolicyRunner)
       self.assertTrue(
         registered_cfg.actor.obs_normalization,
         task_id,
@@ -863,7 +1003,7 @@ for task_id in sys.argv[1:]:
         task_id,
       )
 
-  def test_residual_models_center_actor_output_and_export_mha(self) -> None:
+  def test_residual_mlp_centers_actor_output(self) -> None:
     batch_size = 8
     output_dim = 29
     mlp_cfg = load_rl_cfg(G1_FLAT_MLP).actor
@@ -892,46 +1032,194 @@ for task_id in sys.argv[1:]:
       mlp_output_layer.bias, torch.zeros_like(mlp_output_layer.bias)
     )
 
-    mha_obs = TensorDict(
-      {"actor": torch.zeros(batch_size, 5, 64)}, batch_size=[batch_size]
-    )
-    mha_cfg = load_rl_cfg(G1_FLAT_MLP.replace("-MLP-", "-TimeMHA-")).actor
-    mha = ResidualMhaModel(
-      mha_obs,
-      {"actor": ["actor"]},
-      "actor",
-      output_dim,
-      hidden_dims=(64, 32),
-      activation=mha_cfg.activation,
-      obs_normalization=mha_cfg.obs_normalization,
-      distribution_cfg=mha_cfg.distribution_cfg,
-      output_gain=mha_cfg.output_gain,
-      history_length=mha_cfg.history_length,
-      encoder_hidden_dim=32,
-      num_heads=mha_cfg.num_heads,
-      learnable_pos_embedding=mha_cfg.learnable_pos_embedding,
-    )
-    mha_output_layer = _last_linear(mha.mlp)
+  @torch.no_grad()
+  def test_chrono_rollout_pairs_each_state_with_its_applied_action(self) -> None:
+    """Check reset backfill, partial history and eviction against actual transitions."""
+    task = G1EffortTask(encoder="ChronoAttn", privileged_critic=False)
+    cfg = load_env_cfg(task.task_id)
+    cfg.scene.num_envs = 2
+    cfg.seed = 47
+    env = ManagerBasedRlEnv(cfg, device="cpu")
+    self.addCleanup(env.close)
+    rl_cfg = load_rl_cfg(task.task_id)
+    rl_cfg.actor.obs_normalization = False  # Compare raw sensor and action values.
+    runner = EffortOnPolicyRunner(RslRlVecEnvWrapper(env), asdict(rl_cfg))
+    actor = runner.alg.get_policy()
+    encoder = actor.encoder
+    obs, _ = runner.env.reset()
+    zero = torch.zeros(cfg.scene.num_envs, runner.env.num_actions)
+    first = torch.cat((obs["actor"][:, -1], zero), dim=-1)
+    past = [first] * (task.history_length - 1)
+    with (
+      patch.object(encoder.token, "forward", wraps=encoder.token.forward) as token,
+      patch.object(encoder.query, "forward", wraps=encoder.query.forward) as query,
+      patch.object(
+        encoder.current, "forward", wraps=encoder.current.forward
+      ) as current,
+    ):
+      for step in range(task.history_length + 2):
+        with self.subTest(step=step):
+          if step:
+            action = torch.full_like(zero, step * 0.01)
+            past.append(torch.cat((obs["actor"][:, -1], action), dim=-1))
+            obs, _, dones, _ = runner.env.step(action)
+            self.assertFalse(dones.any())
+          actor(obs)
+          expected = torch.stack(past[-(task.history_length - 1) :], dim=1)
+          torch.testing.assert_close(token.call_args.args[0], expected, rtol=0, atol=0)
+          for projection in (query, current):
+            torch.testing.assert_close(
+              projection.call_args.args[0], obs["actor"][:, -1], rtol=0, atol=0
+            )
+
+  def test_chrono_runner_ppo_update_save_load_and_diagnostics(self) -> None:
+    for privileged in (True, False):
+      task_id = G1EffortTask(
+        actor_obs="no_ankle", encoder="ChronoAttn", privileged_critic=privileged
+      ).task_id
+      with self.subTest(task_id=task_id), tempfile.TemporaryDirectory() as tmp:
+        cfg = load_env_cfg(task_id)
+        cfg.scene.num_envs = 2
+        rl_cfg = load_rl_cfg(task_id)
+        rl_cfg.num_steps_per_env = 4
+        rl_cfg.algorithm.num_learning_epochs = 1
+        rl_cfg.algorithm.num_mini_batches = 2
+        env = ManagerBasedRlEnv(cfg, device="cpu")
+        self.addCleanup(env.close)
+        runner = EffortOnPolicyRunner(
+          RslRlVecEnvWrapper(env), asdict(rl_cfg), log_dir=tmp
+        )
+        actor, critic = runner.alg.get_policy(), runner.alg.critic
+        self.assertIsInstance(actor, ChronoActorModel)
+        self.assertIs(type(critic), MLPModel if privileged else ChronoCriticModel)
+        obs = runner.env.get_observations()
+        self.assertEqual(obs["actor"].shape, (2, 6, 34))
+        self.assertEqual(obs["actions"].shape, (2, 6, 29))
+        self.assertEqual(actor.encoder.temporal.past_dist.shape, (5, 5))
+        self.assertEqual(actor.encoder.readout.readout_dist.shape, (5,))
+        if privileged:
+          self.assertEqual(obs["critic"].shape, (2, 6 * 113))
+        else:
+          self.assertNotIn("critic", obs)
+          self.assertEqual(critic.encoder.temporal.past_dist.shape, (5, 5))
+          self.assertEqual(critic.encoder.readout.readout_dist.shape, (5,))
+          # Distinguish the two models' metrics even at initialization.
+          with torch.no_grad():
+            critic.encoder.readout.q_norm.weight.fill_(1.5)
+        for _ in range(rl_cfg.num_steps_per_env):
+          with torch.inference_mode():
+            actions = runner.alg.act(obs)
+            values = critic(obs)
+            self.assertEqual(actions.shape, (2, 29))
+            self.assertEqual(values.shape, (2, 1))
+            self.assertTrue(torch.isfinite(values).all())
+            torch.testing.assert_close(runner.alg.transition.values, values)
+            obs, rewards, dones, extras = runner.env.step(actions)
+            runner.alg.process_env_step(obs, rewards, dones, extras)
+        with torch.inference_mode():
+          runner.alg.compute_returns(obs)
+        losses = runner.alg.update()
+        self.assertTrue(all(torch.isfinite(torch.tensor(v)) for v in losses.values()))
+
+        ckpt_path = str(Path(tmp) / "model_1.pt")
+        runner.save(ckpt_path)
+        reloaded = EffortOnPolicyRunner(runner.env, asdict(rl_cfg), log_dir=None)
+        reloaded.load(ckpt_path, strict=True)
+        torch.testing.assert_close(
+          reloaded.alg.get_policy().state_dict(), actor.state_dict()
+        )
+        torch.testing.assert_close(
+          reloaded.alg.critic.state_dict(), critic.state_dict()
+        )
+
+        logger = runner.logger
+        self.assertIsInstance(logger, EffortLogger)
+        logger.init_logging_writer()
+        assert logger.writer is not None
+        logger.log(
+          it=7,
+          start_it=0,
+          total_it=10,
+          collect_time=1.0,
+          learn_time=1.0,
+          loss_dict=losses,
+          learning_rate=runner.alg.learning_rate,
+          action_std=actor.output_std,
+          rnd_weight=None,
+        )
+        logger.writer.close()
+        events = EventAccumulator(tmp).Reload()
+        tags = {key for key in events.Tags()["scalars"] if key.startswith("ChronoAttn")}
+        expected = actor.diagnostics()
+        if not privileged:
+          critic_metrics = critic.diagnostics()
+          self.assertEqual(
+            set(critic_metrics),
+            {key.replace("ChronoAttn/", "ChronoAttnCritic/") for key in expected},
+          )
+          expected.update(critic_metrics)
+        self.assertEqual(tags, set(expected))
+        for tag, value in expected.items():
+          (event,) = events.Scalars(tag)
+          self.assertEqual(event.step, 7)
+          self.assertAlmostEqual(event.value, value, places=6)
+
+  def test_chrono_runner_initialization_and_policy_exports(self) -> None:
+    batch_size, output_dim = 8, 29
+    task_id = G1_FLAT_MLP.replace("-H5-MLP-", "-H6-ChronoAttn-")
+    cfg = load_env_cfg(task_id, play=True)
+    cfg.scene.num_envs = batch_size
+    env = ManagerBasedRlEnv(cfg, device="cpu")
+    self.addCleanup(env.close)
+    runner = EffortOnPolicyRunner(RslRlVecEnvWrapper(env), asdict(load_rl_cfg(task_id)))
+    actor = runner.alg.get_policy()
+    self.assertIsInstance(actor, ChronoActorModel)
+    actor_output_layer = _last_linear(actor.mlp)
     torch.testing.assert_close(
-      mha_output_layer.weight.norm(dim=1),
-      torch.full((output_dim,), 0.01),
-      atol=1.0e-6,
+      actor_output_layer.weight @ actor_output_layer.weight.T,
+      torch.eye(output_dim) * 0.01**2,
+      atol=1.0e-9,
       rtol=1.0e-5,
     )
     torch.testing.assert_close(
-      mha_output_layer.bias, torch.zeros_like(mha_output_layer.bias)
+      actor_output_layer.bias, torch.zeros_like(actor_output_layer.bias)
     )
 
     gen = torch.Generator().manual_seed(0)
-    mha_eval_obs = TensorDict(
-      {"actor": torch.randn(batch_size, 5, 64, generator=gen) * 2.5 + 1.25},
+    sequence = torch.randn(batch_size, 6, 98, generator=gen) * 2.5 + 1.25
+    obs = TensorDict(
+      {"actor": sequence[:, :, :69], "actions": sequence[:, :, 69:]},
       batch_size=[batch_size],
     )
-    mha.update_normalization(mha_eval_obs)
-    expected = mha(mha_eval_obs)
-    exported = mha.as_onnx()(mha_eval_obs["actor"])
-    self.assertEqual(expected.shape, (batch_size, output_dim))
-    torch.testing.assert_close(exported, expected)
+    actor.update_normalization(obs)
+    torch.testing.assert_close(actor.obs_normalizer.mean, sequence.mean((0, 1)))
+    actor.eval()
+    with torch.no_grad(), tempfile.TemporaryDirectory() as tmp:
+      expected = actor(obs)
+      self.assertEqual(expected.shape, (batch_size, output_dim))
+      torch.testing.assert_close(actor.as_onnx()(sequence), expected)
+      runner.export_policy_to_jit(tmp)
+      scripted = torch.jit.load(str(Path(tmp) / "policy.pt"))
+      scripted.reset()
+      torch.testing.assert_close(scripted(sequence), expected)
+
+      runner.save(str(Path(tmp) / "model_1.pt"))
+      onnx_path = Path(tmp) / f"{Path(tmp).name}.onnx"
+      session = onnxruntime.InferenceSession(
+        str(onnx_path), providers=["CPUExecutionProvider"]
+      )
+      metadata = session.get_modelmeta().custom_metadata_map
+      self.assertEqual(
+        metadata["observation_names"].split(","),
+        [*env.observation_manager.active_terms["actor"], "actions"],
+      )
+      self.assertEqual(session.get_inputs()[0].shape, [1, 6, 69 + 29])
+      # mjlab exports a static batch of one for deployment.
+      for frame, action in zip(sequence, expected, strict=True):
+        (actual,) = session.run(["actions"], {"obs": frame[None].numpy()})
+        torch.testing.assert_close(
+          torch.from_numpy(actual[0]), action, atol=1e-5, rtol=0
+        )
 
 
 class TrainingMetricsFileTest(unittest.TestCase):

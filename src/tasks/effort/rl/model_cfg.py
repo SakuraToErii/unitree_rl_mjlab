@@ -1,4 +1,4 @@
-"""Actor settings for absolute-effort policies."""
+"""Actor and critic settings for absolute-effort policies."""
 
 from dataclasses import dataclass
 
@@ -15,11 +15,56 @@ class ResidualMlpModelCfg(RslRlModelCfg):
 
 
 @dataclass(kw_only=True)
-class ResidualMhaModelCfg(ResidualMlpModelCfg):
-  """RSL-RL config for the native time-major 4+1 MHA actor."""
+class _ChronoEncoderCfg:
+  """Attention over a window including the current observation."""
 
-  class_name: str = "src.tasks.effort.rl.models:ResidualMhaModel"
-  history_length: int
-  num_heads: int = 4
-  encoder_hidden_dim: int = 256
-  learnable_pos_embedding: bool = True
+  history_length: int = 6
+  action_obs_group: str = "actions"
+  encoder_hidden_dim: int = 128
+  token_hidden_dim: int = 256
+  num_heads: int = 8
+
+  def __post_init__(self) -> None:
+    validate_chrono_config(
+      self.history_length,
+      self.encoder_hidden_dim,
+      self.token_hidden_dim,
+      self.num_heads,
+      self.action_obs_group,
+    )
+
+
+@dataclass(kw_only=True)
+class ChronoActorModelCfg(_ChronoEncoderCfg, ResidualMlpModelCfg):
+  """ChronoAttn actor with a small-gain action head."""
+
+  class_name: str = "src.tasks.effort.rl.models:ChronoActorModel"
+
+
+@dataclass(kw_only=True)
+class ChronoCriticModelCfg(_ChronoEncoderCfg, RslRlModelCfg):
+  """ChronoAttn state value model with the standard PPO head."""
+
+  class_name: str = "src.tasks.effort.rl.models:ChronoCriticModel"
+
+
+def validate_chrono_config(
+  history_length: int,
+  encoder_hidden_dim: int,
+  token_hidden_dim: int,
+  num_heads: int,
+  action_obs_group: str,
+) -> None:
+  """Validate both dataclass construction and direct RSL-RL model arguments."""
+  if not isinstance(action_obs_group, str) or not action_obs_group.strip():
+    raise ValueError("action_obs_group must be a non-empty string.")
+  if history_length < 2:
+    raise ValueError("history_length must include at least two observation frames.")
+  if encoder_hidden_dim <= 0:
+    raise ValueError("encoder_hidden_dim must be positive.")
+  if token_hidden_dim <= 0:
+    raise ValueError("token_hidden_dim must be positive.")
+  if num_heads <= 0:
+    raise ValueError("num_heads must be positive.")
+  if encoder_hidden_dim % num_heads:
+    raise ValueError("encoder_hidden_dim must be divisible by num_heads.")

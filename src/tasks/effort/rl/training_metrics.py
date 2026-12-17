@@ -3,8 +3,10 @@
 import csv
 import statistics
 from pathlib import Path
+from typing import Any
 
 import torch
+from rsl_rl.models import MLPModel
 from rsl_rl.utils.logger import Logger
 
 METRICS_POINT_COUNT = 200
@@ -58,7 +60,21 @@ def append_training_metrics(
 
 
 class EffortLogger(Logger):
-  """Write CSV samples alongside the configured RSL-RL writer."""
+  """Write CSV samples and optional model diagnostics alongside RSL-RL logs."""
+
+  def __init__(
+    self,
+    *args: Any,
+    policy: MLPModel | None = None,
+    critic: MLPModel | None = None,
+    **kwargs: Any,
+  ) -> None:
+    super().__init__(*args, **kwargs)
+    self._diagnostics = tuple(
+      diagnostics
+      for model in (policy, critic)
+      if callable(diagnostics := getattr(model, "diagnostics", None))
+    )
 
   def log(
     self,
@@ -89,6 +105,10 @@ class EffortLogger(Logger):
       width,
       pad,
     )
+    if self.writer is not None:
+      for diagnostics in self._diagnostics:
+        for tag, value in diagnostics().items():
+          self.writer.add_scalar(tag, value, it)
     if self.disable_logs or not self.log_dir:
       return
     if is_metrics_iteration(it - start_it, total_it - start_it):

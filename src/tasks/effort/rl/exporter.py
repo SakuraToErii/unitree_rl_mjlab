@@ -46,7 +46,7 @@ def _action_clip_metadata(action: JointEffortAction) -> list[list[float]]:
 
 
 def get_effort_metadata(
-  env: ManagerBasedRlEnv, run_path: str
+  env: ManagerBasedRlEnv, run_path: str, obs_groups: tuple[str, ...] = ("actor",)
 ) -> dict[str, _MetadataValue]:
   """Build ONNX metadata for an affine joint-effort policy."""
   robot: Entity = env.scene["robot"]
@@ -68,27 +68,29 @@ def get_effort_metadata(
   observation_term_flatten_history_dim: list[bool] = []
   observation_term_history_length: list[int] = []
   observation_term_clip: list[list[float]] = []
-  observation_names = env.observation_manager.active_terms["actor"]
-  for active_term in observation_names:
-    cfg = env.observation_manager.get_term_cfg("actor", active_term)
+  observation_names: list[str] = []
+  for group in obs_groups:
+    for active_term in env.observation_manager.active_terms[group]:
+      observation_names.append(active_term)
+      cfg = env.observation_manager.get_term_cfg(group, active_term)
 
-    if cfg.scale is None:
-      observation_term_scale.append(1.0)
-    else:
-      raw_scale = cfg.scale
-      scale = (
-        raw_scale.cpu().tolist() if isinstance(raw_scale, torch.Tensor) else raw_scale
-      )
-      observation_term_scale.append(scale)
+      if cfg.scale is None:
+        observation_term_scale.append(1.0)
+      else:
+        raw_scale = cfg.scale
+        scale = (
+          raw_scale.cpu().tolist() if isinstance(raw_scale, torch.Tensor) else raw_scale
+        )
+        observation_term_scale.append(scale)
 
-    raw_clip = cfg.clip
-    if raw_clip is None:
-      observation_term_clip.append([float("-inf"), float("inf")])
-    else:
-      observation_term_clip.append(list(raw_clip))
+      raw_clip = cfg.clip
+      if raw_clip is None:
+        observation_term_clip.append([float("-inf"), float("inf")])
+      else:
+        observation_term_clip.append(list(raw_clip))
 
-    observation_term_flatten_history_dim.append(cfg.flatten_history_dim)
-    observation_term_history_length.append(cfg.history_length)
+      observation_term_flatten_history_dim.append(cfg.flatten_history_dim)
+      observation_term_history_length.append(cfg.history_length)
 
   return {
     "run_path": run_path,
