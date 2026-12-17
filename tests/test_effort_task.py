@@ -45,12 +45,11 @@ from src.tasks.effort.rl.models import (
   ResidualMhaModel,
   ResidualMlpModel,
 )
-from src.tasks.effort.rl.runner import (
-  EffortOnPolicyRunner,
+from src.tasks.effort.rl.exporter import get_effort_metadata
+from src.tasks.effort.rl.training_metrics import (
+  EffortLogger,
   append_training_metrics,
-  get_effort_metadata,
   is_metrics_iteration,
-  metrics_log_hook,
 )
 
 G1_FLAT_MLP = "Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-MLP-L1Pose-CmdCurr"
@@ -912,64 +911,43 @@ class TrainingMetricsFileTest(unittest.TestCase):
       [0, 1, 2, 3],
     )
 
-  def test_log_hook_appends_only_sampled_iterations(self) -> None:
+  def test_csv_samples_resume_relative_steps_with_absolute_iteration_numbers(self) -> None:
+    """Resuming at the requested run length previously skipped every sample."""
     with tempfile.TemporaryDirectory() as tmp:
-      logger = SimpleNamespace(
-        disable_logs=False,
+      logger = EffortLogger(
         log_dir=tmp,
-        lenbuffer=[8.0],
-        rewbuffer=[3.0],
-        log=lambda **_kwargs: None,
+        cfg={"algorithm": {"rnd_cfg": None}},
+        env_cfg={},
+        num_envs=1,
+        is_distributed=False,
+        gpu_world_size=1,
+        gpu_global_rank=0,
+        device="cpu",
       )
-      runner = SimpleNamespace(
-        logger=logger,
-        current_learning_iteration=0,
-      )
-      runner._record_training_metrics = lambda: (  # type: ignore[attr-defined]
-        EffortOnPolicyRunner._record_training_metrics(runner)  # type: ignore[arg-type]
-      )
-      hooked = metrics_log_hook(runner, logger.log, 50_000)  # type: ignore[arg-type]
-      hooked(it=248)
-      hooked(it=249)
-      hooked(it=250)
+      logger.lenbuffer.extend([10.0, 30.0])
+      logger.rewbuffer.extend([-2.0, 4.0])
+      for it in (10_048, 10_049, 10_049, 10_050, 19_999):
+        if it == 19_999:
+          logger.lenbuffer.clear()
+          logger.rewbuffer.clear()
+        logger.log(
+          it=it,
+          start_it=10_000,
+          total_it=20_000,
+          collect_time=1.0,
+          learn_time=1.0,
+          loss_dict={},
+          learning_rate=1e-3,
+          action_std=torch.ones(1),
+          rnd_weight=None,
+        )
       lines = (Path(tmp) / "training_metrics.csv").read_text(encoding="utf-8").splitlines()
-
     self.assertEqual(
       lines,
       [
         "iteration,episode_length,cumulative_reward",
-        "249,8.000000,3.000000",
-      ],
-    )
-
-  def test_checkpoint_appends_iteration_length_and_return(self) -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-      logger = SimpleNamespace(
-        disable_logs=False,
-        log_dir=tmp,
-        lenbuffer=[10.0, 30.0],
-        rewbuffer=[-2.0, 4.0],
-      )
-      runner = SimpleNamespace(
-        logger=logger,
-        current_learning_iteration=1000,
-      )
-      EffortOnPolicyRunner._record_training_metrics(runner)  # type: ignore[arg-type]
-      runner.current_learning_iteration = 1000
-      EffortOnPolicyRunner._record_training_metrics(runner)  # type: ignore[arg-type]
-      runner.current_learning_iteration = 2000
-      logger.lenbuffer = []
-      logger.rewbuffer = []
-      EffortOnPolicyRunner._record_training_metrics(runner)  # type: ignore[arg-type]
-
-      lines = (Path(tmp) / "training_metrics.csv").read_text(encoding="utf-8").splitlines()
-
-    self.assertEqual(
-      lines,
-      [
-        "iteration,episode_length,cumulative_reward",
-        "1000,20.000000,1.000000",
-        "2000,,",
+        "10049,20.000000,1.000000",
+        "19999,,",
       ],
     )
 
