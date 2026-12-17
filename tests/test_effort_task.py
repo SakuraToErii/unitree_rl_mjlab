@@ -836,12 +836,7 @@ for task_id in sys.argv[1:]:
   def test_residual_models_center_actor_output_and_export_mha(self) -> None:
     batch_size = 8
     output_dim = 29
-    distribution_cfg = {
-      "class_name": "GaussianDistribution",
-      "init_std": 1,
-      "std_type": "scalar",
-    }
-
+    mlp_cfg = load_rl_cfg(G1_FLAT_MLP).actor
     mlp_obs = TensorDict({"actor": torch.zeros(batch_size, 64)}, batch_size=[batch_size])
     mlp = ResidualMlpModel(
       mlp_obs,
@@ -849,7 +844,10 @@ for task_id in sys.argv[1:]:
       "actor",
       output_dim,
       hidden_dims=(64, 32),
-      distribution_cfg=distribution_cfg.copy(),
+      activation=mlp_cfg.activation,
+      obs_normalization=mlp_cfg.obs_normalization,
+      distribution_cfg=mlp_cfg.distribution_cfg,
+      output_gain=mlp_cfg.output_gain,
     )
     mlp_output_layer = _last_linear(mlp.mlp)
     torch.testing.assert_close(
@@ -865,15 +863,21 @@ for task_id in sys.argv[1:]:
     mha_obs = TensorDict(
       {"actor": torch.zeros(batch_size, 5, 64)}, batch_size=[batch_size]
     )
+    mha_cfg = load_rl_cfg(G1_FLAT_MLP.replace("-MLP-", "-TimeMHA-")).actor
     mha = ResidualMhaModel(
       mha_obs,
       {"actor": ["actor"]},
       "actor",
       output_dim,
       hidden_dims=(64, 32),
-      distribution_cfg=distribution_cfg.copy(),
+      activation=mha_cfg.activation,
+      obs_normalization=mha_cfg.obs_normalization,
+      distribution_cfg=mha_cfg.distribution_cfg,
+      output_gain=mha_cfg.output_gain,
+      history_length=mha_cfg.history_length,
       encoder_hidden_dim=32,
-      num_heads=4,
+      num_heads=mha_cfg.num_heads,
+      learnable_pos_embedding=mha_cfg.learnable_pos_embedding,
     )
     mha_output_layer = _last_linear(mha.mlp)
     torch.testing.assert_close(

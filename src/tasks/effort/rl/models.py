@@ -1,4 +1,4 @@
-"""RSL-RL models for residual effort policies."""
+"""RSL-RL models for absolute-effort policies."""
 
 from __future__ import annotations
 
@@ -9,13 +9,13 @@ from typing import cast
 import torch
 import torch.nn as nn
 from rsl_rl.models import MLPModel
-from rsl_rl.modules import HiddenState
+from rsl_rl.modules import EmpiricalNormalization, HiddenState
 from rsl_rl.utils import resolve_nn_activation
 from tensordict import TensorDict
 
 
 def _initialize_output_layer(module: nn.Module, gain: float) -> None:
-  """Initialize the final linear layer around the residual-action origin."""
+  """Initialize the final linear layer for small initial torque commands."""
   linear_layers = [layer for layer in module.modules() if isinstance(layer, nn.Linear)]
   if not linear_layers:
     raise ValueError("The policy head must contain an nn.Linear output layer.")
@@ -33,14 +33,13 @@ class ResidualMlpModel(MLPModel):
     obs_groups: dict[str, list[str]],
     obs_set: str,
     output_dim: int,
-    hidden_dims: tuple[int, ...] | list[int] = (256, 256, 256),
-    activation: str = "elu",
-    obs_normalization: bool = False,
-    distribution_cfg: dict | None = None,
-    output_gain: float = 0.01,
-    **unused: object,
+    *,
+    hidden_dims: tuple[int, ...] | list[int],
+    activation: str,
+    obs_normalization: bool,
+    distribution_cfg: dict[str, str | float | tuple[float, float]] | None = None,
+    output_gain: float,
   ) -> None:
-    del unused
     super().__init__(
       obs=obs,
       obs_groups=obs_groups,
@@ -107,18 +106,17 @@ class ResidualMhaModel(MLPModel):
     obs_groups: dict[str, list[str]],
     obs_set: str,
     output_dim: int,
-    hidden_dims: tuple[int, ...] | list[int] = (256, 256, 256),
-    activation: str = "elu",
-    obs_normalization: bool = False,
-    distribution_cfg: dict | None = None,
-    output_gain: float = 0.01,
-    history_length: int = 5,
-    num_heads: int = 4,
-    encoder_hidden_dim: int = 256,
-    learnable_pos_embedding: bool = True,
-    **unused: object,
+    *,
+    hidden_dims: tuple[int, ...] | list[int],
+    activation: str,
+    obs_normalization: bool,
+    distribution_cfg: dict[str, str | float | tuple[float, float]] | None = None,
+    output_gain: float,
+    history_length: int,
+    num_heads: int,
+    encoder_hidden_dim: int,
+    learnable_pos_embedding: bool,
   ) -> None:
-    del unused
     if history_length < 2:
       raise ValueError("ResidualMhaModel requires at least two observation frames.")
     if encoder_hidden_dim % num_heads != 0:
@@ -157,7 +155,6 @@ class ResidualMhaModel(MLPModel):
     masks: torch.Tensor | None = None,
     hidden_state: HiddenState = None,
   ) -> torch.Tensor:
-    del masks, hidden_state
     sequence = torch.cat(
       [cast(torch.Tensor, obs[group]) for group in self.obs_groups], dim=-1
     )
@@ -174,7 +171,8 @@ class ResidualMhaModel(MLPModel):
         [cast(torch.Tensor, obs[group]) for group in self.obs_groups], dim=-1
       )
       flat_sequence = sequence.reshape(-1, self.single_step_dim)
-      self.obs_normalizer.update(flat_sequence)  # type: ignore[union-attr]
+      assert isinstance(self.obs_normalizer, EmpiricalNormalization)
+      self.obs_normalizer.update(flat_sequence)
 
   def as_jit(self) -> nn.Module:
     return _TorchResidualMhaModel(self)
