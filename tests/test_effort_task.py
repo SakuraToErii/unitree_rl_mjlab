@@ -75,7 +75,7 @@ G1_EFFORT_TASK_IDS = (
 )
 
 # Every effort task id must spell out its actor observations, history, encoder,
-# reward, and curriculum in this order; see doc/effort_task_names.md.
+# reward, and curriculum in this order; see G1EffortTask.task_id.
 _EFFORT_TASK_ID = re.compile(
   r"Unitree-G1-Effort-0PD-(?P<terrain>Flat|Rough)"
   r"-(?P<imu>IMU|NoIMU)-(?P<jpos>JPos|JPosNoAnkle)-(?P<jvel>JVel|NoJVel)"
@@ -922,8 +922,14 @@ for task_id in sys.argv[1:]:
       mha_output_layer.bias, torch.zeros_like(mha_output_layer.bias)
     )
 
-    expected = mha(mha_obs)
-    exported = mha.as_onnx()(mha_obs["actor"])
+    gen = torch.Generator().manual_seed(0)
+    mha_eval_obs = TensorDict(
+      {"actor": torch.randn(batch_size, 5, 64, generator=gen) * 2.5 + 1.25},
+      batch_size=[batch_size],
+    )
+    mha.update_normalization(mha_eval_obs)
+    expected = mha(mha_eval_obs)
+    exported = mha.as_onnx()(mha_eval_obs["actor"])
     self.assertEqual(expected.shape, (batch_size, output_dim))
     torch.testing.assert_close(exported, expected)
 

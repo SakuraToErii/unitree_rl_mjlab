@@ -29,6 +29,7 @@ tests/*
 !tests/test_tk3_foot_configuration.py
 !tests/test_tk3_play_config.py
 !tests/test_tracking_onnx_control.py
+!tests/test_repo_contracts.py
 
 # Local handoff and research notes.
 doc/MJLAB_1_5_3_HANDOFF.md

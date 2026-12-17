@@ -39,7 +39,7 @@ def effort_action_rate_l2(
   action_term = action_manager.get_term(action_term_name)
   action_start = 0
   for term_name, term_dim in zip(
-    action_manager.active_terms, action_manager.action_term_dim
+    action_manager.active_terms, action_manager.action_term_dim, strict=True
   ):
     if term_name == action_term_name:
       break

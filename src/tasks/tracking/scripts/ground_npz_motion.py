@@ -256,12 +256,12 @@ def ground_motion(
   if lifted.size:
     starts = [int(lifted[0])]
     ends = []
-    for prev, cur in zip(lifted[:-1], lifted[1:]):
+    for prev, cur in zip(lifted[:-1], lifted[1:], strict=True):
       if cur != prev + 1:
         ends.append(int(prev))
         starts.append(int(cur))
     ends.append(int(lifted[-1]))
-    for start, end in zip(starts, ends):
+    for start, end in zip(starts, ends, strict=True):
       cluster_lines.append(
         f"  lift frames {start}-{end} "
         f"({(end - start + 1) / fps:.2f}s) "
