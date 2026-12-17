@@ -484,7 +484,14 @@ def make_effort_env_cfg() -> ManagerBasedRlEnvCfg:
 
 def enable_mha_history(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
   """Retain mjlab's time axis for the actor and flatten critic history."""
-  return _set_history_length(cfg, 5)
+  actor_obs = cfg.observations["actor"]
+  actor_obs.history_length = 5
+  actor_obs.flatten_history_dim = False
+
+  critic_obs = cfg.observations["critic"]
+  critic_obs.history_length = 5
+  critic_obs.flatten_history_dim = True
+  return cfg
 
 
 def enable_current_frame_obs(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
@@ -499,22 +506,6 @@ def enable_current_frame_obs(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
 def disable_command_curriculum(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
   """Sample velocity commands from the configured full ranges from step 0."""
   cfg.curriculum.pop("command_vel", None)
-  return cfg
-
-
-def enable_group_time_history(cfg: ManagerBasedRlEnvCfg) -> ManagerBasedRlEnvCfg:
-  """Five-frame actor window for per-joint current-query attention."""
-  return _set_history_length(cfg, 5)
-
-
-def _set_history_length(cfg: ManagerBasedRlEnvCfg, length: int) -> ManagerBasedRlEnvCfg:
-  actor_obs = cfg.observations["actor"]
-  actor_obs.history_length = length
-  actor_obs.flatten_history_dim = False
-
-  critic_obs = cfg.observations["critic"]
-  critic_obs.history_length = length
-  critic_obs.flatten_history_dim = True
   return cfg
 
 

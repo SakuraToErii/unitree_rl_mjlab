@@ -2,8 +2,7 @@
 
 Variant names list how the actor differs from ``unitree_g1_flat_env_cfg``
 (``noimu``, ``noankle``, ``nojvel``, ``nophase``), then the history or encoder
-(``h1``, ``mha``, ``group_time``) and curriculum (``nocurr``), in the same
-order as the task id.
+(``h1``, ``mha``) and curriculum (``nocurr``), in the same order as the task id.
 """
 
 from mjlab.envs import ManagerBasedRlEnvCfg
@@ -30,7 +29,6 @@ from src.tasks.effort.config.g1.robot_cfg import (
 from src.tasks.effort.velocity_env_cfg import (
   disable_command_curriculum,
   enable_current_frame_obs,
-  enable_group_time_history,
   enable_mha_history,
   enable_partial_actor_obs,
   make_effort_env_cfg,
@@ -219,17 +217,6 @@ def unitree_g1_flat_noimu_nojvel_nophase_env_cfg(
   return enable_partial_actor_obs(unitree_g1_flat_env_cfg(play=play))
 
 
-def unitree_g1_flat_noimu_noankle_nojvel_nophase_env_cfg(
-  play: bool = False,
-) -> ManagerBasedRlEnvCfg:
-  """IMU-free actor that also hides the four ankle encoders."""
-  cfg = unitree_g1_flat_noimu_nojvel_nophase_env_cfg(play=play)
-  cfg.observations["actor"].terms["joint_pos"].params["asset_cfg"] = SceneEntityCfg(
-    "robot", joint_names=_G1_NO_ANKLE_JOINT_NAMES
-  )
-  return cfg
-
-
 def unitree_g1_flat_noankle_nojvel_nophase_env_cfg(
   play: bool = False,
 ) -> ManagerBasedRlEnvCfg:
@@ -282,31 +269,4 @@ def unitree_g1_flat_noankle_nojvel_nophase_mha_nocurr_env_cfg(
   """TimeMHA variant of the IMU ankle-blind no-curriculum task."""
   return disable_command_curriculum(
     unitree_g1_flat_noankle_nojvel_nophase_mha_env_cfg(play=play)
-  )
-
-
-def unitree_g1_flat_noankle_nojvel_nophase_group_time_env_cfg(
-  play: bool = False,
-) -> ManagerBasedRlEnvCfg:
-  """GroupTimeFusion window for the IMU ankle-blind actor."""
-  return enable_group_time_history(
-    unitree_g1_flat_noankle_nojvel_nophase_env_cfg(play=play)
-  )
-
-
-def unitree_g1_flat_noankle_nojvel_nophase_group_time_nocurr_env_cfg(
-  play: bool = False,
-) -> ManagerBasedRlEnvCfg:
-  """GroupTimeFusion IMU ankle-blind task with full-range velocity commands."""
-  return disable_command_curriculum(
-    unitree_g1_flat_noankle_nojvel_nophase_group_time_env_cfg(play=play)
-  )
-
-
-def unitree_g1_flat_noimu_noankle_nojvel_nophase_group_time_env_cfg(
-  play: bool = False,
-) -> ManagerBasedRlEnvCfg:
-  """GroupTimeFusion window for the IMU-free ankle-blind actor."""
-  return enable_group_time_history(
-    unitree_g1_flat_noimu_noankle_nojvel_nophase_env_cfg(play=play)
   )

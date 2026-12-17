@@ -19,7 +19,7 @@ Actor 均包含速度命令和上一策略动作；观测字段只描述 Actor�
 | 相位 | `Phase` / `NoPhase` | Actor 保留 / 移除步态相位 |
 | `HeightScan` | 仅 `Rough` | Actor 包含地形高度扫描 |
 | 历史 | `H1` / `H5` | Actor 和 Critic 使用一帧 / 五帧观测（含当前帧） |
-| 编码器 | `MLP` / `TimeMHA` / `GroupTimeFusion` | 展平历史 MLP / 过去帧时间自注意力加当前帧编码 / 逐关节条件检索加全身融合 |
+| 编码器 | `MLP` / `TimeMHA` | 展平历史 MLP / 过去帧时间自注意力加当前帧编码 |
 | 奖励 | `L1Pose` / `SpeedPose` | 姿态项用 L1 偏离加 `stand_still` / 按速度平滑放宽的分组高斯姿态奖励 |
 | 命令课程 | `CmdCurr` / `NoCurr` | 启用命令速度课程 / 速度命令从第 0 步起使用满量程 |
 | `TerrainCurr` | 仅 `Rough` | 启用地形难度课程 |
@@ -37,30 +37,22 @@ Play 模式按原有配置关闭课程；CLI 覆盖观测、归一化或课程�
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-MLP-L1Pose-CmdCurr` | `base_ang_vel`, `projected_gravity`, `command`, `phase`, `joint_pos`, `joint_vel`, `actions` |
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-TimeMHA-L1Pose-CmdCurr` | `base_ang_vel`, `projected_gravity`, `command`, `phase`, `joint_pos`, `joint_vel`, `actions` |
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H1-MLP-L1Pose-NoCurr` | `base_ang_vel`, `projected_gravity`, `command`, `joint_pos`, `actions` |
-| `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-GroupTimeFusion-L1Pose-CmdCurr` | `base_ang_vel`, `projected_gravity`, `command`, `joint_pos`, `actions` |
-| `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-GroupTimeFusion-L1Pose-NoCurr` | `base_ang_vel`, `projected_gravity`, `command`, `joint_pos`, `actions` |
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr` | `base_ang_vel`, `projected_gravity`, `command`, `joint_pos`, `actions` |
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr` | `base_ang_vel`, `projected_gravity`, `command`, `joint_pos`, `actions` |
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr` | `base_ang_vel`, `projected_gravity`, `command`, `joint_pos`, `actions` |
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-NoCurr` | `base_ang_vel`, `projected_gravity`, `command`, `joint_pos`, `actions` |
 | `Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr` | `command`, `joint_pos`, `actions` |
 | `Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr` | `command`, `joint_pos`, `actions` |
-| `Unitree-G1-Effort-0PD-Flat-NoIMU-JPosNoAnkle-NoJVel-NoPhase-H5-GroupTimeFusion-L1Pose-CmdCurr` | `command`, `joint_pos`, `actions` |
 | `Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-MLP-L1Pose-CmdCurr-TerrainCurr` | `base_ang_vel`, `projected_gravity`, `command`, `phase`, `joint_pos`, `joint_vel`, `actions`, `height_scan` |
 | `Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-TimeMHA-L1Pose-CmdCurr-TerrainCurr` | `base_ang_vel`, `projected_gravity`, `command`, `phase`, `joint_pos`, `joint_vel`, `actions`, `height_scan` |
 
-## 当前 GroupTimeFusion 任务
+## 无命令课程的任务
 
-| Actor 配置 | 任务 ID |
-| --- | --- |
-| 保留 IMU、隐藏踝位置、无关节速度 | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-GroupTimeFusion-L1Pose-CmdCurr` |
-| 同上，速度命令从第 0 步就是满量程 | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-GroupTimeFusion-L1Pose-NoCurr` |
-| 无 IMU、隐藏踝位置、无关节速度 | `Unitree-G1-Effort-0PD-Flat-NoIMU-JPosNoAnkle-NoJVel-NoPhase-H5-GroupTimeFusion-L1Pose-CmdCurr` |
+`NoCurr` 任务从第 0 步起使用 `lin_vel_x=(-2, 2)`、`lin_vel_y=(-1, 1)`、`ang_vel_z=(-1, 1)`。
+三种配置都保留 IMU、隐藏四个踝关节位置，并省略关节速度和步态相位。
+五帧版本可选 MLP 或 TimeMHA，单帧版本的 Actor 和 Critic 都只读取当前帧。
 
-这些任务使用同一套 actor：可学习关节身份、当前全局状态和当前命令进入 Query，每个关节检索自己的五帧历史，摘要层固定做全身融合。保留 IMU 的任务没有步态相位。`NoCurr` 去掉命令速度课程，采样范围保持 `lin_vel_x=(-2, 2)`、`lin_vel_y=(-1, 1)`、`ang_vel_z=(-1, 1)`。同样的观测和命令范围也有 MLP 版本 `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr`，以及时间自注意力版本 `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-NoCurr`。`Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H1-MLP-L1Pose-NoCurr` 与无课程五帧 MLP 使用同一套观测项和命令范围，但 Actor 和 Critic 都只有当前帧。训练入口 `train_effort_joint_xattn.sh` 指向无课程的五帧 MLP 任务。
-
-`JointXAttn`、`JointSharedXAttn` 和没有融合开关的 `GroupTime` 已从本分支移除。
-旧 checkpoint 不能加载到 `GroupTimeFusion`，需要按新结构重新训练。
+`train_effort_joint_xattn.sh` 启动五帧 MLP，`train_effort_joint_xattn_2cards.sh` 启动双卡单帧 MLP。
 
 ## 运行
 
@@ -70,8 +62,9 @@ uv run python scripts/list_envs.py --keyword Effort
 
 ## 旧名称迁移表
 
-旧任务 ID 不再注册；已有日志、checkpoint 和导出文件不移动。旧日志仍在原来的实验目录下，
-可用 `--checkpoint-file` 直接指定。Go2 和 G1-23Dof 的 effort 任务已移除。
+旧日志、checkpoint 和导出文件保留在原实验目录。兼容的 checkpoint 可用 `--checkpoint-file` 指定。
+Go2、G1-23Dof 和逐关节注意力任务（JointXAttn、JointSharedXAttn、GroupTime、GroupTimeFusion）均已移除。
+使用旧版逐关节注意力 checkpoint 时，请使用训练时对应的代码版本。
 
 | 旧任务 ID | 当前任务 ID |
 | --- | --- |
@@ -82,15 +75,12 @@ uv run python scripts/list_envs.py --keyword Effort
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-MLP-CmdCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-MLP-L1Pose-CmdCurr` |
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-TimeMHA-CmdCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-TimeMHA-L1Pose-CmdCurr` |
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-H1-MLP-NoCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H1-MLP-L1Pose-NoCurr` |
-| `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-H5-GroupTimeFusion-CmdCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-GroupTimeFusion-L1Pose-CmdCurr` |
-| `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-H5-GroupTimeFusion-NoCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-GroupTimeFusion-L1Pose-NoCurr` |
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-H5-MLP-CmdCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr` |
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-H5-MLP-NoCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr` |
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-H5-TimeMHA-CmdCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr` |
 | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-H5-TimeMHA-NoCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-NoCurr` |
 | `Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-H5-MLP-CmdCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr` |
 | `Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-H5-TimeMHA-CmdCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr` |
-| `Unitree-G1-Effort-0PD-Flat-NoIMU-JPosNoAnkle-NoJVel-H5-GroupTimeFusion-CmdCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Flat-NoIMU-JPosNoAnkle-NoJVel-NoPhase-H5-GroupTimeFusion-L1Pose-CmdCurr` |
 | `Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-MLP-CmdCurr-TerrainCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-MLP-L1Pose-CmdCurr-TerrainCurr` |
 | `Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-TimeMHA-CmdCurr-TerrainCurr-ObsNorm` | `Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-TimeMHA-L1Pose-CmdCurr-TerrainCurr` |
 | `Unitree-Go2-Effort-0PD-Flat-IMU-JPos-JVel-Phase-H5-MLP-CmdCurr-ObsNorm` | 已移除，不再注册 |
@@ -117,6 +107,3 @@ uv run python scripts/list_envs.py --keyword Effort
 | `Unitree-G1-Effort-Flat-Partial-Phase1-XAttn` | 已移除，不再注册 |
 | `Unitree-G1-Effort-Flat-Partial-NoAnkle-XAttn` | 已移除，不再注册 |
 | `Unitree-G1-Effort-Flat-Partial-Phase1-XAttn-NoCurriculum-FP32` | 已移除，不再注册 |
-| `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-H8-GroupTime-CmdCurr-ObsNorm` | 已移除。重新训练 `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-GroupTimeFusion-L1Pose-CmdCurr` |
-| `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-H8-GroupTimeFusion-CmdCurr-ObsNorm` | 已移除。重新训练 `Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-GroupTimeFusion-L1Pose-CmdCurr` |
-| `Unitree-G1-Effort-0PD-Flat-NoIMU-JPosNoAnkle-NoJVel-H8-GroupTime-CmdCurr-ObsNorm` | 已移除。重新训练 `Unitree-G1-Effort-0PD-Flat-NoIMU-JPosNoAnkle-NoJVel-NoPhase-H5-GroupTimeFusion-L1Pose-CmdCurr` |

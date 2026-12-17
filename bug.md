@@ -1,5 +1,7 @@
 # `nn.MultiheadAttention` 的 `need_weights` 在这条任务上选反了
 
+> 本文记录已移除的 GroupTime 和 GroupTimeFusion 的性能测试。当前 TimeMHA 使用独立的时间自注意力实现。
+
 PyTorch 文档说 `need_weights=False` 才会走优化过的 `scaled_dot_product_attention`。在 GroupTime 这条 fp32、当前帧做 Query 的时间注意力上，实测相反：`False` 更慢，`True` 更快。
 
 关节编码器和 IMU 编码器的训练前向都固定为 `need_weights=True`，返回的权重丢掉，不参与损失。不要为了“符合文档”改回 `False`，也不要强制切到 FlashAttention。
