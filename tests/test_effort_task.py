@@ -258,9 +258,7 @@ for task_id in sys.argv[1:]:
       joint_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, joint_name)
       dof_id = int(model.jnt_dofadr[joint_id])
       expected_frictionloss = (
-        0.1
-        if joint_name.endswith(("wrist_pitch_joint", "wrist_yaw_joint"))
-        else 0.2
+        0.1 if joint_name.endswith(("wrist_pitch_joint", "wrist_yaw_joint")) else 0.2
       )
       if joint_name.endswith(("wrist_pitch_joint", "wrist_yaw_joint")):
         expected_armature = ARMATURE_4010
@@ -388,9 +386,7 @@ for task_id in sys.argv[1:]:
         ]
         for name in joint_names
       ]
-      for actual, expected in zip(
-        metadata["action_clip"], expected_clip, strict=True
-      ):
+      for actual, expected in zip(metadata["action_clip"], expected_clip, strict=True):
         for actual_bound, expected_bound in zip(actual, expected, strict=True):
           self.assertAlmostEqual(actual_bound, expected_bound, places=5)
       self.assertEqual(metadata["joint_stiffness"], [0.0] * len(joint_names))
@@ -514,16 +510,12 @@ for task_id in sys.argv[1:]:
         joint_vel=torch.zeros(2, action.action_dim),
         joint_pos=torch.zeros(2, action.action_dim),
         default_joint_pos=torch.zeros(2, action.action_dim),
-        root_link_pos_w=torch.tensor(
-          [[0.0, 0.0, 0.789733], [0.0, 0.0, 0.789733]]
-        ),
+        root_link_pos_w=torch.tensor([[0.0, 0.0, 0.789733], [0.0, 0.0, 0.789733]]),
       )
     )
     action_env.scene = {"robot": asset}
 
-    torch.testing.assert_close(
-      mdp.energy(action_env), torch.zeros(2)
-    )
+    torch.testing.assert_close(mdp.energy(action_env), torch.zeros(2))
     asset.data.joint_vel[:, hip_pitch_index] = 1.0
     hip_peak = EFFORT_ACTION_LIMIT[r".*_hip_pitch_joint"]
     torch.testing.assert_close(
@@ -542,9 +534,7 @@ for task_id in sys.argv[1:]:
     )
 
     torch.testing.assert_close(
-      mdp.base_height_l2(
-        action_env, target_height=0.789733
-      ),
+      mdp.base_height_l2(action_env, target_height=0.789733),
       torch.zeros(2),
     )
     torch.testing.assert_close(
@@ -553,16 +543,12 @@ for task_id in sys.argv[1:]:
     )
     asset.data.root_link_pos_w[:, 2] = 0.80
     torch.testing.assert_close(
-      mdp.base_height_l2(
-        action_env, target_height=0.78, deadzone=0.02
-      ),
+      mdp.base_height_l2(action_env, target_height=0.78, deadzone=0.02),
       torch.zeros(2),
     )
     asset.data.root_link_pos_w[:, 2] = 0.82
     torch.testing.assert_close(
-      mdp.base_height_l2(
-        action_env, target_height=0.78, deadzone=0.02
-      ),
+      mdp.base_height_l2(action_env, target_height=0.78, deadzone=0.02),
       torch.full((2,), 0.02**2),
     )
 
@@ -590,8 +576,13 @@ for task_id in sys.argv[1:]:
       self.assertTrue(mha_cfg.observations["critic"].flatten_history_dim)
 
   def test_noimu_actor_keeps_joint_command_action_and_privileged_critic(self) -> None:
-    cfg = load_env_cfg("Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr")
-    play_cfg = load_env_cfg("Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr", play=True)
+    cfg = load_env_cfg(
+      "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr"
+    )
+    play_cfg = load_env_cfg(
+      "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
+      play=True,
+    )
 
     self.assertEqual(
       set(cfg.observations["actor"].terms),
@@ -618,24 +609,33 @@ for task_id in sys.argv[1:]:
     self.assertEqual(cfg.observations["actor"].history_length, 5)
     self.assertTrue(cfg.observations["actor"].flatten_history_dim)
 
-    mha_cfg = load_env_cfg("Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr")
+    mha_cfg = load_env_cfg(
+      "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr"
+    )
     self.assertEqual(
       set(mha_cfg.observations["actor"].terms),
       {"joint_pos", "command", "actions"},
     )
     self.assertFalse(mha_cfg.observations["actor"].flatten_history_dim)
     self.assertTrue(
-      load_rl_cfg("Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr").actor.class_name.endswith(
-        ":ResidualMhaModel"
-      )
+      load_rl_cfg(
+        "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr"
+      ).actor.class_name.endswith(":ResidualMhaModel")
     )
 
   def test_imu_noankle_actor_keeps_imu_and_drops_ankle_encoders(
     self,
   ) -> None:
-    cfg = load_env_cfg("Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr")
-    play_cfg = load_env_cfg("Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr", play=True)
-    mha_cfg = load_env_cfg("Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr")
+    cfg = load_env_cfg(
+      "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr"
+    )
+    play_cfg = load_env_cfg(
+      "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
+      play=True,
+    )
+    mha_cfg = load_env_cfg(
+      "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr"
+    )
 
     self.assertEqual(
       set(cfg.observations["actor"].terms),
@@ -672,9 +672,9 @@ for task_id in sys.argv[1:]:
     self.assertEqual(stages[2]["step"], 30000 * 24)
 
     robot = Entity(get_g1_effort_robot_cfg())
-    keep_names = cfg.observations["actor"].terms["joint_pos"].params[
-      "asset_cfg"
-    ].joint_names
+    keep_names = (
+      cfg.observations["actor"].terms["joint_pos"].params["asset_cfg"].joint_names
+    )
     _, observed_joints = robot.find_joints(keep_names)
     dropped = [name for name in robot.joint_names if name not in observed_joints]
     self.assertEqual(dropped, list(_G1_ANKLE_JOINTS))
@@ -701,14 +701,14 @@ for task_id in sys.argv[1:]:
     )
     self.assertFalse(mha_cfg.observations["actor"].flatten_history_dim)
     self.assertTrue(
-      load_rl_cfg("Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr").actor.class_name.endswith(
-        ":ResidualMlpModel"
-      )
+      load_rl_cfg(
+        "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr"
+      ).actor.class_name.endswith(":ResidualMlpModel")
     )
     self.assertTrue(
-      load_rl_cfg("Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr").actor.class_name.endswith(
-        ":ResidualMhaModel"
-      )
+      load_rl_cfg(
+        "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-TimeMHA-L1Pose-CmdCurr"
+      ).actor.class_name.endswith(":ResidualMhaModel")
     )
     no_curr_mlp = load_env_cfg(
       "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr"
@@ -836,7 +836,9 @@ for task_id in sys.argv[1:]:
     batch_size = 8
     output_dim = 29
     mlp_cfg = load_rl_cfg(G1_FLAT_MLP).actor
-    mlp_obs = TensorDict({"actor": torch.zeros(batch_size, 64)}, batch_size=[batch_size])
+    mlp_obs = TensorDict(
+      {"actor": torch.zeros(batch_size, 64)}, batch_size=[batch_size]
+    )
     mlp = ResidualMlpModel(
       mlp_obs,
       {"actor": ["actor"]},
@@ -911,7 +913,9 @@ class TrainingMetricsFileTest(unittest.TestCase):
       [0, 1, 2, 3],
     )
 
-  def test_csv_samples_resume_relative_steps_with_absolute_iteration_numbers(self) -> None:
+  def test_csv_samples_resume_relative_steps_with_absolute_iteration_numbers(
+    self,
+  ) -> None:
     """Resuming at the requested run length previously skipped every sample."""
     with tempfile.TemporaryDirectory() as tmp:
       logger = EffortLogger(
@@ -941,7 +945,9 @@ class TrainingMetricsFileTest(unittest.TestCase):
           action_std=torch.ones(1),
           rnd_weight=None,
         )
-      lines = (Path(tmp) / "training_metrics.csv").read_text(encoding="utf-8").splitlines()
+      lines = (
+        (Path(tmp) / "training_metrics.csv").read_text(encoding="utf-8").splitlines()
+      )
     self.assertEqual(
       lines,
       [
