@@ -23,15 +23,15 @@ from src.tasks.effort.config.g1.robot_cfg import (
   EFFORT_STANDING_ROOT_HEIGHT,
   get_g1_effort_robot_cfg,
 )
+from src.tasks.effort.mdp.velocity_command import UniformVelocityCommandCfg
 from src.tasks.effort.velocity_env_cfg import (
+  configure_foot_height_sensor,
   disable_command_curriculum,
   enable_current_frame_obs,
   enable_mha_history,
   enable_partial_actor_obs,
   make_effort_env_cfg,
 )
-from src.tasks.velocity.mdp.velocity_command import UniformVelocityCommandCfg
-from src.tasks.velocity.velocity_env_cfg import configure_foot_height_sensor
 
 # Every controlled joint except the four ankles, for ankle-blind actors.
 _G1_NO_ANKLE_JOINT_NAMES = (

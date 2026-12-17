@@ -6,7 +6,7 @@ import torch
 from mjlab.entity import Entity
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 
-from src.tasks.velocity.mdp.velocity_command import UniformVelocityCommandCfg
+from src.tasks.effort.mdp.velocity_command import UniformVelocityCommandCfg
 
 if TYPE_CHECKING:
   from mjlab.envs import ManagerBasedRlEnv

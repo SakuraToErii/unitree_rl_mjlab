@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from dataclasses import asdict
@@ -128,6 +130,37 @@ class _FakeActionManager:
 
 
 class EffortTaskTest(unittest.TestCase):
+  def test_effort_loads_without_sibling_tasks(self) -> None:
+    """Register and load every effort configuration with only its own task package."""
+    src = Path(__file__).resolve().parents[1] / "src"
+    with tempfile.TemporaryDirectory() as tmp:
+      root = Path(tmp) / "src"
+      (root / "tasks").mkdir(parents=True)
+      for path in ("__init__.py", "assets", "tasks/__init__.py", "tasks/effort"):
+        (root / path).symlink_to(src / path, target_is_directory=(src / path).is_dir())
+      subprocess.run(
+        [
+          sys.executable,
+          "-B",
+          "-c",
+          """
+import sys
+import src.tasks
+from mjlab.tasks.registry import load_env_cfg, load_rl_cfg, load_runner_cls
+from rsl_rl.utils import resolve_callable
+
+for task_id in sys.argv[1:]:
+    load_env_cfg(task_id)
+    load_env_cfg(task_id, play=True)
+    resolve_callable(load_rl_cfg(task_id).actor.class_name)
+    assert load_runner_cls(task_id)
+""",
+          *G1_EFFORT_TASK_IDS,
+        ],
+        cwd=tmp,
+        check=True,
+      )
+
   def test_effort_tasks_are_registered_without_colliding_with_velocity(self) -> None:
     task_ids = list_tasks()
     for task_id in G1_EFFORT_TASK_IDS:

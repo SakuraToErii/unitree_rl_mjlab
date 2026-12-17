@@ -25,6 +25,8 @@ from mjlab.sensor import (
   GridPatternCfg,
   ObjRef,
   RayCastSensorCfg,
+  RingPatternCfg,
+  TerrainHeightSensorCfg,
 )
 from mjlab.sim import MujocoCfg, SimulationCfg
 from mjlab.terrains import TerrainEntityCfg
@@ -33,7 +35,33 @@ from mjlab.utils.noise import UniformNoiseCfg as Unoise
 from mjlab.viewer import ViewerConfig
 
 import src.tasks.effort.mdp as mdp
-from src.tasks.velocity.mdp.velocity_command import UniformVelocityCommandCfg
+from src.tasks.effort.mdp.velocity_command import UniformVelocityCommandCfg
+
+
+def configure_foot_height_sensor(
+  cfg: ManagerBasedRlEnvCfg, site_names: tuple[str, ...]
+) -> None:
+  """Measure clearance above local terrain in foot site order."""
+  cfg.scene.sensors = (cfg.scene.sensors or ()) + (
+    TerrainHeightSensorCfg(
+      name="foot_height_scan",
+      frame=tuple(
+        ObjRef(type="site", name=name, entity="robot") for name in site_names
+      ),
+      pattern=RingPatternCfg.single_ring(radius=0.03, num_samples=6),
+      ray_alignment="yaw",
+      max_distance=1.0,
+      exclude_parent_body=True,
+      include_geom_groups=(0,),
+    ),
+  )
+  cfg.rewards["foot_clearance"].params["height_sensor_name"] = "foot_height_scan"
+  # Raycast frames follow site_names; keep reward velocities in the same order.
+  cfg.rewards["foot_clearance"].params["asset_cfg"].preserve_order = True
+  foot_height_term = cfg.observations["critic"].terms["foot_height"]
+  foot_height_term.params["sensor_name"] = "foot_height_scan"
+  foot_height_term.params["asset_cfg"].site_names = site_names
+  foot_height_term.params["asset_cfg"].preserve_order = True
 
 
 def make_effort_env_cfg() -> ManagerBasedRlEnvCfg:
