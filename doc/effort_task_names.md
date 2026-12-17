@@ -30,6 +30,10 @@ Play 模式按原有配置关闭课程；CLI 覆盖观测、归一化或课程�
 实验目录由完整任务 ID 去掉 `Unitree-` 前缀、转小写、将连字符换成下划线得到，
 每个任务独立一个目录，自动选择 checkpoint 时不会混入其他任务的运行。
 
+任务变体在 [G1 注册入口](../src/tasks/effort/config/g1/__init__.py) 中声明。
+每个 `G1EffortTask` 同时决定任务 ID、训练与 Play 观测布局，以及 PPO 的 Actor 配置。
+力矩上限和站姿由 [G1 力矩配置](../src/tasks/effort/config/g1/g1_constants.py) 定义。
+
 ## 当前任务
 
 | 任务 ID | Actor 观测项 |
@@ -52,13 +56,16 @@ Play 模式按原有配置关闭课程；CLI 覆盖观测、归一化或课程�
 三种配置都保留 IMU、隐藏四个踝关节位置，并省略关节速度和步态相位。
 五帧版本可选 MLP 或 TimeMHA，单帧版本的 Actor 和 Critic 都只读取当前帧。
 
-`train_effort_joint_xattn.sh` 启动五帧 MLP，`train_effort_joint_xattn_2cards.sh` 启动双卡单帧 MLP。
+`train_effort_h5_mlp.sh` 启动五帧 MLP，`train_effort_h1_mlp_2cards.sh` 启动双卡单帧 MLP。
 
 ## 运行
 
 ```bash
 uv run python scripts/list_envs.py --keyword Effort
 ```
+
+每次训练或续训会在本次运行目录的 `training_metrics.csv` 里按进度采集最多 200 个样本。
+`iteration` 沿用 checkpoint 的迭代编号，`episode_length` 和 `cumulative_reward` 分别记录 RSL-RL 最近回合的平均长度与平均回报。
 
 ## 旧名称迁移表
 

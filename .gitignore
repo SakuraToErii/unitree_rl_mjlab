@@ -19,8 +19,8 @@ __pycache__/
 datasets
 *.sh
 !train_effort.sh
-!train_effort_joint_xattn.sh
-!train_effort_joint_xattn_2cards.sh
+!train_effort_h5_mlp.sh
+!train_effort_h1_mlp_2cards.sh
 !.agents/**/*.sh
 tests/*
 !tests/test_mjlab_compat.py
