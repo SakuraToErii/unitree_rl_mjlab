@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from mjlab.actuator import IdealPdActuatorCfg
 from mjlab.entity import Entity
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.envs.mdp.actions import JointEffortActionCfg, JointPositionActionCfg
+from mjlab.managers.action_manager import ActionTerm
 from mjlab.rl.exporter_utils import get_base_metadata
 from mjlab.tasks.registry import list_tasks, load_env_cfg, load_rl_cfg
 from mjlab.utils.lab_api.string import resolve_matching_names_values
@@ -79,7 +81,7 @@ _EFFORT_TASK_ID = re.compile(
   r"-(?P<imu>IMU|NoIMU)-(?P<jpos>JPos|JPosNoAnkle)-(?P<jvel>JVel|NoJVel)"
   r"-(?P<phase>Phase|NoPhase)(?P<scan>-HeightScan)?"
   r"-(?P<history>H1|H5)-(?P<encoder>MLP|TimeMHA)"
-  r"-(?P<reward>L1Pose|SpeedPose)-(?P<cmd>CmdCurr|NoCurr)(?P<terrain_curr>-TerrainCurr)?"
+  r"-L1Pose-(?P<cmd>CmdCurr|NoCurr)(?P<terrain_curr>-TerrainCurr)?"
 )
 
 _G1_ANKLE_JOINTS = (
@@ -107,14 +109,14 @@ def _last_linear(module: torch.nn.Module) -> torch.nn.Linear:
 
 
 class _FakeActionManager:
-  def __init__(self, term, term_name="joint_effort"):
-    self._term = term
-    self.active_terms = [term_name]
-    self.action_term_dim = [term.action_dim]
-    self.prev_action = torch.zeros(term.num_envs, term.action_dim)
+  def __init__(self, term: ActionTerm) -> None:
+    self._terms: dict[str, ActionTerm] = {"joint_effort": term}
+    self.active_terms: list[str] = list(self._terms)
+    self.action_term_dim: list[int] = [term.action_dim]
+    self.prev_action: torch.Tensor = torch.zeros(term.num_envs, term.action_dim)
 
-  def get_term(self, name):
-    return self._term
+  def get_term(self, name: str) -> ActionTerm:
+    return self._terms[name]
 
 
 class EffortTaskTest(unittest.TestCase):
@@ -171,6 +173,20 @@ for task_id in sys.argv[1:]:
       self.assertIn("joint_pos", cfg.actions)
       self.assertIsInstance(cfg.actions["joint_pos"], JointPositionActionCfg)
 
+  def test_actor_overrides_leave_critic_observations_unchanged(self) -> None:
+    """Actor scale and phase overrides used to change the critic inputs too."""
+    cfg = load_env_cfg(G1_FLAT_MLP)
+    actor = cfg.observations["actor"].terms
+    critic = cfg.observations["critic"].terms
+    original = deepcopy(critic)
+
+    for term in actor.values():
+      term.scale = 2.0
+    actor["phase"].params["period"] = 0.8
+
+    for name in actor:
+      self.assertEqual(critic[name], original[name], name)
+
   def test_effort_task_ids_describe_their_configs(self) -> None:
     effort_task_ids = {task_id for task_id in list_tasks() if "-Effort-" in task_id}
     self.assertEqual(effort_task_ids, set(G1_EFFORT_TASK_IDS))
@@ -218,18 +234,32 @@ for task_id in sys.argv[1:]:
         self.assertEqual("joint_vel" in terms, match["jvel"] == "JVel")
         self.assertEqual("phase" in terms, match["phase"] == "Phase")
         self.assertEqual("height_scan" in terms, match["scan"] is not None)
+        scan = ("height_scan",) if match["scan"] else ()
+        self.assertEqual(
+          tuple(cfg.observations["critic"].terms),
+          (
+            "base_ang_vel",
+            "projected_gravity",
+            "command",
+            "phase",
+            "joint_pos",
+            "joint_vel",
+            "actions",
+            *scan,
+            "base_lin_vel",
+            "foot_height",
+            "foot_air_time",
+            "foot_contact",
+            "foot_contact_forces",
+          ),
+        )
         self.assertEqual(actor_obs.history_length, int(match["history"][1:]))
         self.assertTrue(
           rl_cfg.actor.class_name.endswith(encoder_models[match["encoder"]])
         )
 
-        posture_terms = {name for name in cfg.rewards if name.startswith("posture_")}
-        if match["reward"] == "SpeedPose":
-          self.assertTrue(posture_terms)
-          self.assertNotIn("stand_still", cfg.rewards)
-        else:
-          self.assertFalse(posture_terms)
-          self.assertIn("stand_still", cfg.rewards)
+        self.assertFalse(any(name.startswith("posture_") for name in cfg.rewards))
+        self.assertIn("stand_still", cfg.rewards)
 
         self.assertEqual("command_vel" in cfg.curriculum, match["cmd"] == "CmdCurr")
         self.assertEqual(
@@ -588,7 +618,7 @@ for task_id in sys.argv[1:]:
       self.assertEqual(mha_cfg.observations["critic"].history_length, 5)
       self.assertTrue(mha_cfg.observations["critic"].flatten_history_dim)
 
-  def test_noimu_actor_keeps_joint_command_action_and_privileged_critic(self) -> None:
+  def test_noimu_actor_keeps_command_joint_position_and_previous_action(self) -> None:
     cfg = load_env_cfg(
       "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr"
     )
@@ -607,18 +637,6 @@ for task_id in sys.argv[1:]:
     )
     self.assertFalse(play_cfg.observations["actor"].enable_corruption)
 
-    critic_terms = cfg.observations["critic"].terms
-    for term_name in (
-      "base_ang_vel",
-      "projected_gravity",
-      "joint_vel",
-      "phase",
-      "foot_contact",
-      "foot_contact_forces",
-      "base_lin_vel",
-    ):
-      self.assertIn(term_name, critic_terms)
-    self.assertNotIn("height_scan", critic_terms)
     self.assertEqual(cfg.observations["actor"].history_length, 5)
     self.assertTrue(cfg.observations["actor"].flatten_history_dim)
 

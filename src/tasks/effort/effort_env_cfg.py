@@ -125,19 +125,32 @@ def make_effort_env_cfg(
     ),
   }
 
+  # The term order defines the input layout for existing critic checkpoints.
   critic_terms = {
-    **actor_terms,
-    # Critic receives true joint positions as privileged information.
-    "joint_pos": ObservationTermCfg(func=mdp.joint_pos_rel),
-    "base_lin_vel": ObservationTermCfg(
+    "base_ang_vel": ObservationTermCfg(
       func=mdp.builtin_sensor,
-      params={"sensor_name": "robot/imu_lin_vel"},
-      noise=Unoise(n_min=-0.5, n_max=0.5),
+      params={"sensor_name": "robot/imu_ang_vel"},
     ),
+    "projected_gravity": ObservationTermCfg(func=mdp.projected_gravity),
+    "command": ObservationTermCfg(
+      func=mdp.generated_commands,
+      params={"command_name": "twist"},
+    ),
+    "phase": ObservationTermCfg(
+      func=mdp.phase,
+      params={"period": 0.6, "command_name": "twist"},
+    ),
+    "joint_pos": ObservationTermCfg(func=mdp.joint_pos_rel),
+    "joint_vel": ObservationTermCfg(func=mdp.joint_vel_rel),
+    "actions": ObservationTermCfg(func=mdp.last_action),
     "height_scan": ObservationTermCfg(
       func=envs_mdp.height_scan,
       params={"sensor_name": "terrain_scan"},
       scale=1 / terrain_scan.max_distance,
+    ),
+    "base_lin_vel": ObservationTermCfg(
+      func=mdp.builtin_sensor,
+      params={"sensor_name": "robot/imu_lin_vel"},
     ),
     "foot_height": ObservationTermCfg(
       func=mdp.foot_height,

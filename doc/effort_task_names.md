@@ -20,9 +20,11 @@ Actor 均包含速度命令和上一策略动作；观测字段只描述 Actor�
 | `HeightScan` | 仅 `Rough` | Actor 包含地形高度扫描 |
 | 历史 | `H1` / `H5` | Actor 和 Critic 使用一帧 / 五帧观测（含当前帧） |
 | 编码器 | `MLP` / `TimeMHA` | 展平历史 MLP / 过去帧时间自注意力加当前帧编码 |
-| 奖励 | `L1Pose` / `SpeedPose` | 姿态项用 L1 偏离加 `stand_still` / 按速度平滑放宽的分组高斯姿态奖励 |
+| 奖励 | `L1Pose` | 姿态项用 L1 偏离加 `stand_still` |
 | 命令课程 | `CmdCurr` / `NoCurr` | 启用命令速度课程 / 速度命令从第 0 步起使用满量程 |
 | `TerrainCurr` | 仅 `Rough` | 启用地形难度课程 |
+
+`effort-speed-posture` 分支另有 `SpeedPose` 任务，采用按速度平滑放宽的分组高斯姿态奖励。
 
 Play 模式按原有配置关闭课程；CLI 覆盖观测、归一化或课程后，应以该次运行保存的
 `params/env.yaml` 和 `params/agent.yaml` 为准。

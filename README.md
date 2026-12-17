@@ -29,7 +29,7 @@ Mjlab 结合了 [Isaac Lab](https://github.com/isaac-sim/IsaacLab) 的成熟高�
 
 ## 🛠️ 使用指南
 
-0-PD effort 任务名称显式包含 Actor 观测、历史编码器、课程和归一化配置。
+0-PD effort 任务名称包含地形、Actor 观测、历史长度、编码器、奖励和课程。所有任务的 Actor 和 Critic 默认启用观测归一化。
 名称字段和旧名称迁移表见 [effort_task_names.md](doc/effort_task_names.md)。
 
 ### 1. 速度跟踪训练
@@ -104,7 +104,7 @@ uv run python scripts/train.py Unitree-G1-Tracking-No-State-Estimation --motion_
 - `--env.terminations`: 终止条件配置，定义训练 episode 的结束条件。
 - `--agent.seed`: 训练随机种子，用于结果复现，不同 seed 会导致策略略有差异。
 - `--agent.resume`: 是否从上次中断的 checkpoint 继续训练。 设置为 True 时，会自动加载最近一次保存的 .pt 模型文件。
-- `--agent.policy`: 策略网络结构配置，例如 MLP 层数、隐藏维度、激活函数等。
+- `--agent.actor.hidden-dims` 和 `--agent.critic.hidden-dims` 分别设置策略网络和价值网络各隐藏层的宽度。
 - `--agent.algorithm`: 强化学习算法配置。可设置优化超参数，如学习率、批量大小、GAE λ 等。
 
 本地任务默认使用 TensorBoard，运行 `uv run tensorboard --logdir logs/rsl_rl` 查看训练曲线。训练时可用 `--agent.logger wandb` 选择 W&B。
