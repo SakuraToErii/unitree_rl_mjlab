@@ -118,7 +118,7 @@ class _ChronoModel(MLPModel):
       if masks is not None and not self.is_recurrent
       else obs
     )
-    # Keep obs normalization, distribution math, and PPO losses in FP32.
+    # Keep obs normalization, value loss, and all policy/distribution math in FP32.
     sequence = self.obs_normalizer(self._sequence(obs))
     with torch.amp.autocast(device_type=sequence.device.type, dtype=torch.bfloat16):
       mlp_output = self.mlp(self.encoder(sequence))
@@ -233,7 +233,6 @@ class ChronoActorModel(_ChronoModel):
     encoder_hidden_dim: int,
     token_hidden_dim: int,
     action_obs_group: str = "actions",
-    amp_bf16: bool = False,
   ) -> None:
     super().__init__(
       obs,
@@ -249,7 +248,7 @@ class ChronoActorModel(_ChronoModel):
       encoder_hidden_dim=encoder_hidden_dim,
       token_hidden_dim=token_hidden_dim,
       action_obs_group=action_obs_group,
-      amp_bf16=amp_bf16,
+      amp_bf16=False,
     )
     _initialize_output_layer(self.mlp, output_gain)
 

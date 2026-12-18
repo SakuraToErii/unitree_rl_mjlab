@@ -72,10 +72,12 @@ G1_PRIVILEGED_TASK_IDS = (
   "Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H5-MLP-L1Pose-CmdCurr-TerrainCurr",
   G1_FLAT_MLP,
   "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
+  "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H1-MLP-L1Pose-NoCurr",
   "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-CmdCurr",
+  "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-NoCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-CmdCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-NoCurr",
   "Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H6-ChronoAttn-L1Pose-CmdCurr-TerrainCurr",
@@ -1104,7 +1106,7 @@ for task_id in sys.argv[1:]:
         )
         actor, critic = runner.alg.get_policy(), runner.alg.critic
         self.assertIsInstance(actor, ChronoActorModel)
-        self.assertTrue(actor.amp_bf16)
+        self.assertFalse(actor.amp_bf16)
         self.assertIs(type(critic), MLPModel if privileged else ChronoCriticModel)
         if not privileged:
           self.assertTrue(critic.amp_bf16)
@@ -1139,7 +1141,10 @@ for task_id in sys.argv[1:]:
 
         ckpt_path = str(Path(tmp) / "model_1.pt")
         runner.save(ckpt_path)
-        reloaded = EffortOnPolicyRunner(runner.env, asdict(rl_cfg), log_dir=None)
+        legacy_cfg = asdict(rl_cfg)
+        legacy_cfg["actor"]["amp_bf16"] = True
+        reloaded = EffortOnPolicyRunner(runner.env, legacy_cfg, log_dir=None)
+        self.assertFalse(reloaded.alg.get_policy().amp_bf16)
         reloaded.load(ckpt_path, strict=True)
         torch.testing.assert_close(
           reloaded.alg.get_policy().state_dict(), actor.state_dict()

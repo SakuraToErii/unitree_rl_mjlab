@@ -29,11 +29,21 @@ class EffortOnPolicyRunner(MjlabOnPolicyRunner):
       resolved_cfg["torch_compile_mode"] = (
         "default" if str(device).startswith("cuda") else None
       )
+    actor_cfg = resolved_cfg.get("actor")
+    if isinstance(actor_cfg, dict) and "amp_bf16" in actor_cfg:
+      if actor_cfg["amp_bf16"]:
+        logger.warning(
+          "Ignoring actor amp_bf16=True; ChronoActorModel stays in FP32/TF32 "
+          "to avoid PPO KL and importance-ratio drift."
+        )
+      resolved_cfg["actor"] = {k: v for k, v in actor_cfg.items() if k != "amp_bf16"}
+    # BF16 autocast is safe for scalar value regression, but not for the
+    # Gaussian policy head (where 1/std^2 amplifies BF16 GEMM rounding into
+    # false KL spikes and PPO ratio clipping).
     if resolved_cfg.get("amp_bf16"):
-      for key in ("actor", "critic"):
-        model_cfg = resolved_cfg.get(key)
-        if isinstance(model_cfg, dict) and "amp_bf16" in model_cfg:
-          resolved_cfg[key] = {**model_cfg, "amp_bf16": True}
+      critic_cfg = resolved_cfg.get("critic")
+      if isinstance(critic_cfg, dict) and "amp_bf16" in critic_cfg:
+        resolved_cfg["critic"] = {**critic_cfg, "amp_bf16": True}
     super().__init__(env, resolved_cfg, log_dir, device)
     if log_dir and not self.logger.disable_logs:
       self.logger = EffortLogger(

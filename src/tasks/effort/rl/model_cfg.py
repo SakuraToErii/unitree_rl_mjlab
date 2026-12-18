@@ -24,7 +24,6 @@ class _ChronoEncoderCfg:
   encoder_hidden_dim: int = 128
   token_hidden_dim: int = 256
   num_heads: int = 8
-  amp_bf16: bool = False
 
   def __post_init__(self) -> None:
     validate_chrono_config(
@@ -38,7 +37,7 @@ class _ChronoEncoderCfg:
 
 @dataclass(kw_only=True)
 class ChronoActorModelCfg(_ChronoEncoderCfg, ResidualMlpModelCfg):
-  """ChronoAttn actor with a small-gain action head."""
+  """ChronoAttn actor with a small-gain action head (stays in FP32/TF32)."""
 
   class_name: str = "src.tasks.effort.rl.models:ChronoActorModel"
 
@@ -48,11 +47,18 @@ class ChronoCriticModelCfg(_ChronoEncoderCfg, RslRlModelCfg):
   """ChronoAttn state value model with the standard PPO head."""
 
   class_name: str = "src.tasks.effort.rl.models:ChronoCriticModel"
+  amp_bf16: bool = False
 
 
 @dataclass
 class EffortOnPolicyRunnerCfg(RslRlOnPolicyRunnerCfg):
-  """Runner config exposing optional torch.compile and BF16 AMP."""
+  """Runner config exposing optional torch.compile and critic-only BF16 AMP.
+
+  ``amp_bf16`` enables bfloat16 autocast for ``ChronoCriticModel`` only. The
+  Gaussian policy actor stays in FP32/TF32 because 7-bit BF16 matmul rounding
+  between rollout and minibatch sizes inflates ``KL / log_prob`` by ``1/std^2``
+  and locks RSL-RL's adaptive learning rate at ``1e-5``.
+  """
 
   torch_compile_mode: (
     Literal["auto", "default", "max-autotune-no-cudagraphs"] | None

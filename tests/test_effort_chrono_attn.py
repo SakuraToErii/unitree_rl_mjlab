@@ -40,7 +40,6 @@ def _policy(
     encoder_hidden_dim=cfg.encoder_hidden_dim,
     token_hidden_dim=cfg.token_hidden_dim,
     num_heads=cfg.num_heads,
-    amp_bf16=cfg.amp_bf16,
   )
 
 
@@ -529,28 +528,32 @@ def test_chrono_attn_diagnostics_and_effort_logger_scalars() -> None:
 
 
 def test_chrono_attn_bf16_amp_dtypes_gradients_and_compile_graph() -> None:
+  actor_cfg = ChronoActorModelCfg(history_length=6)
+  assert not hasattr(actor_cfg, "amp_bf16")
   with torch.random.fork_rng(devices=[]):
     torch.manual_seed(31)
     sequence = torch.randn(4, 6, 9)
     obs = _observations(sequence)
-    actor = _policy(obs, ChronoActorModelCfg(history_length=6, amp_bf16=True))
+    actor = _policy(obs, actor_cfg)
     critic = _critic(
       obs, ChronoCriticModelCfg(history_length=6, obs_normalization=True, amp_bf16=True)
     )
+  assert not actor.amp_bf16
+  assert critic.amp_bf16
 
   # Inside BF16 autocast, QK-RMSNorm and avg_l1 preserve BF16 dtype so SDPA gets
   # matching Q/K/V/bias dtypes without mixed-precision errors on CUDA.
   with torch.amp.autocast("cpu", dtype=torch.bfloat16):
-    q, k, v = actor.encoder.temporal.qkv_proj(
-      actor.encoder.token(sequence[:, :-1])
+    q, k, v = critic.encoder.temporal.qkv_proj(
+      critic.encoder.token(sequence[:, :-1])
     ).chunk(3, dim=-1)
-    assert actor.encoder.temporal.q_norm(actor.encoder.temporal._heads(q)).dtype is (
+    assert critic.encoder.temporal.q_norm(critic.encoder.temporal._heads(q)).dtype is (
       torch.bfloat16
     )
-    assert actor.encoder.temporal._heads(v).dtype is torch.bfloat16
+    assert critic.encoder.temporal._heads(v).dtype is torch.bfloat16
     assert avg_l1(q).dtype is torch.bfloat16
 
-  # Zero Dynamo graph breaks for both actor and critic with BF16 autocast enabled.
+  # Zero Dynamo graph breaks for FP32 actor and BF16 critic.
   assert (
     torch._dynamo.explain(actor)(obs, stochastic_output=True).graph_break_count == 0
   )

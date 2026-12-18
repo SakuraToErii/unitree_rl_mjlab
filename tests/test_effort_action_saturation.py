@@ -72,7 +72,7 @@ def test_per_env_boundaries() -> None:
 
 def test_episode_metrics() -> None:
   tasks = [name for name in list_tasks() if name.startswith("Unitree-G1-Effort-")]
-  assert len(tasks) == 16
+  assert len(tasks) == 19
   for task in tasks:
     terms = load_env_cfg(task).metrics
     assert terms["action_preclip_ratio_abs_max"].reduce == "max"
