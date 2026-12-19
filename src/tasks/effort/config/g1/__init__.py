@@ -15,6 +15,7 @@ _CHRONO_ATTN_TASKS = (
   G1EffortTask(encoder="ChronoAttn"),
   G1EffortTask(actor_obs="no_imu", encoder="ChronoAttn"),
   G1EffortTask(actor_obs="no_imu", encoder="ChronoAttn", command_curriculum=False),
+  G1EffortTask(actor_obs="imu_jpos", encoder="ChronoAttn", command_curriculum=False),
   G1EffortTask(actor_obs="no_ankle", encoder="ChronoAttn"),
   G1EffortTask(actor_obs="no_ankle", encoder="ChronoAttn", command_curriculum=False),
 )
@@ -24,6 +25,7 @@ for task in (
   G1EffortTask(),
   G1EffortTask(actor_obs="no_imu"),
   G1EffortTask(actor_obs="no_imu", command_curriculum=False),
+  G1EffortTask(actor_obs="imu_jpos", command_curriculum=False),
   G1EffortTask(actor_obs="no_ankle"),
   G1EffortTask(actor_obs="no_ankle", command_curriculum=False),
   G1EffortTask(actor_obs="no_ankle", history_length=1, command_curriculum=False),

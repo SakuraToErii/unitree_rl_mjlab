@@ -73,11 +73,13 @@ G1_PRIVILEGED_TASK_IDS = (
   G1_FLAT_MLP,
   "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
   "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr",
+  "Unitree-G1-Effort-0PD-Flat-IMU-JPos-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-CmdCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H5-MLP-L1Pose-NoCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H1-MLP-L1Pose-NoCurr",
   "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-CmdCurr",
   "Unitree-G1-Effort-0PD-Flat-NoIMU-JPos-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-NoCurr",
+  "Unitree-G1-Effort-0PD-Flat-IMU-JPos-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-NoCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-CmdCurr",
   "Unitree-G1-Effort-0PD-Flat-IMU-JPosNoAnkle-NoJVel-NoPhase-H6-ChronoAttn-L1Pose-NoCurr",
   "Unitree-G1-Effort-0PD-Rough-IMU-JPos-JVel-Phase-HeightScan-H6-ChronoAttn-L1Pose-CmdCurr-TerrainCurr",
@@ -231,7 +233,7 @@ for task_id in sys.argv[1:]:
           self.assertEqual(
             tuple(actor_obs.terms), ("command", "joint_pos", *action_terms)
           )
-        elif match["jpos"] == "JPosNoAnkle":
+        elif match["jvel"] == "NoJVel":
           self.assertEqual(
             tuple(actor_obs.terms),
             (

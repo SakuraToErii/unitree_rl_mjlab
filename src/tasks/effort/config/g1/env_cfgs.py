@@ -46,7 +46,7 @@ class G1EffortTask:
   """The observation and training choices encoded in a registered task ID."""
 
   terrain: Literal["Flat", "Rough"] = "Flat"
-  actor_obs: Literal["full", "no_imu", "no_ankle"] = "full"
+  actor_obs: Literal["full", "no_imu", "imu_jpos", "no_ankle"] = "full"
   encoder: Literal["MLP", "ChronoAttn"] = "MLP"
   history_length: Literal[1, 5, 6] | None = None
   command_curriculum: bool = True
@@ -69,6 +69,7 @@ class G1EffortTask:
     observations = {
       "full": "IMU-JPos-JVel-Phase",
       "no_imu": "NoIMU-JPos-NoJVel-NoPhase",
+      "imu_jpos": "IMU-JPos-NoJVel-NoPhase",
       "no_ankle": "IMU-JPosNoAnkle-NoJVel-NoPhase",
     }[self.actor_obs]
     scan = "-HeightScan" if self.terrain == "Rough" else ""
@@ -260,12 +261,13 @@ def unitree_g1_flat_env_cfg(
     actor.terms = {
       name: actor.terms[name] for name in ("command", "joint_pos", "actions")
     }
-  elif task.actor_obs == "no_ankle":
+  elif task.actor_obs in ("imu_jpos", "no_ankle"):
     names = ("base_ang_vel", "projected_gravity", "command", "joint_pos", "actions")
     actor.terms = {name: actor.terms[name] for name in names}
-    actor.terms["joint_pos"].params["asset_cfg"] = SceneEntityCfg(
-      "robot", joint_names=_G1_NO_ANKLE_JOINT_NAMES
-    )
+    if task.actor_obs == "no_ankle":
+      actor.terms["joint_pos"].params["asset_cfg"] = SceneEntityCfg(
+        "robot", joint_names=_G1_NO_ANKLE_JOINT_NAMES
+      )
 
   cfg.curriculum.pop("terrain_levels", None)
 

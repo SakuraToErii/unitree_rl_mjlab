@@ -104,6 +104,8 @@ class RepoContractsTest(unittest.TestCase):
     with self.assertRaises(ValueError):
       G1EffortTask(terrain="Rough", actor_obs="no_imu")
     with self.assertRaises(ValueError):
+      G1EffortTask(terrain="Rough", actor_obs="imu_jpos")
+    with self.assertRaises(ValueError):
       G1EffortTask(terrain="Rough", actor_obs="no_ankle")
     with self.assertRaises(ValueError):
       G1EffortTask(encoder="ChronoAttn", history_length=1)
