@@ -1,15 +1,13 @@
 """RL configuration for Unitree G1 absolute-effort task."""
 
-from mjlab.rl import (
-  RslRlModelCfg,
-  RslRlPpoAlgorithmCfg,
-)
+from mjlab.rl import RslRlModelCfg
 
 from src.tasks.effort.config.g1.env_cfgs import G1EffortTask
 from src.tasks.effort.rl.model_cfg import (
   ChronoActorModelCfg,
   ChronoCriticModelCfg,
   EffortOnPolicyRunnerCfg,
+  EffortPpoAlgorithmCfg,
   ResidualMlpModelCfg,
 )
 
@@ -48,7 +46,7 @@ def unitree_g1_ppo_runner_cfg(task: G1EffortTask) -> EffortOnPolicyRunnerCfg:
     obs_groups=obs_groups,
     torch_compile_mode="auto" if task.encoder == "ChronoAttn" else None,
     amp_bf16=False,
-    algorithm=RslRlPpoAlgorithmCfg(
+    algorithm=EffortPpoAlgorithmCfg(
       value_loss_coef=1.0,
       use_clipped_value_loss=True,
       clip_param=0.2,
@@ -56,6 +54,7 @@ def unitree_g1_ppo_runner_cfg(task: G1EffortTask) -> EffortOnPolicyRunnerCfg:
       num_learning_epochs=5,
       num_mini_batches=4,
       learning_rate=1.0e-3,
+      min_learning_rate=1.0e-6 if task.encoder == "ChronoAttn" else 1.0e-5,
       schedule="adaptive",
       gamma=0.99,
       lam=0.95,

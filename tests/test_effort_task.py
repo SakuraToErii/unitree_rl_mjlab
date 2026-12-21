@@ -54,12 +54,16 @@ from src.tasks.effort.config.g1.g1_constants import (
 )
 from src.tasks.effort.config.g1.rl_cfg import unitree_g1_ppo_runner_cfg
 from src.tasks.effort.rl.exporter import get_effort_metadata
-from src.tasks.effort.rl.model_cfg import ChronoCriticModelCfg
+from src.tasks.effort.rl.model_cfg import (
+  ChronoCriticModelCfg,
+  EffortPpoAlgorithmCfg,
+)
 from src.tasks.effort.rl.models import (
   ChronoActorModel,
   ChronoCriticModel,
   ResidualMlpModel,
 )
+from src.tasks.effort.rl.ppo import EffortPPO
 from src.tasks.effort.rl.runner import EffortOnPolicyRunner
 from src.tasks.effort.rl.training_metrics import (
   EffortLogger,
@@ -171,6 +175,7 @@ for task_id in sys.argv[1:]:
     load_env_cfg(task_id, play=True)
     resolve_callable(load_rl_cfg(task_id).actor.class_name)
     resolve_callable(load_rl_cfg(task_id).critic.class_name)
+    resolve_callable(load_rl_cfg(task_id).algorithm.class_name)
     assert load_runner_cls(task_id)
 """,
           *G1_EFFORT_TASK_IDS,
@@ -955,6 +960,15 @@ for task_id in sys.argv[1:]:
     self.assertIsNone(chrono_cfg.clip_actions)
     self.assertEqual(ppo_cfg.algorithm.entropy_coef, 0.001)
     self.assertEqual(chrono_cfg.algorithm.entropy_coef, 0.001)
+    self.assertIs(resolve_callable(ppo_cfg.algorithm.class_name), EffortPPO)
+    self.assertIs(resolve_callable(chrono_cfg.algorithm.class_name), EffortPPO)
+    self.assertEqual(ppo_cfg.algorithm.min_learning_rate, 1e-5)
+    self.assertEqual(chrono_cfg.algorithm.min_learning_rate, 1e-6)
+    self.assertEqual(chrono_cfg.algorithm.max_learning_rate, 1e-2)
+    with self.assertRaises(ValueError):
+      EffortPpoAlgorithmCfg(min_learning_rate=0.0)
+    with self.assertRaises(ValueError):
+      EffortPpoAlgorithmCfg(min_learning_rate=1e-4, max_learning_rate=1e-5)
     self.assertEqual(ppo_cfg.max_iterations, 50_000)
     self.assertEqual(chrono_cfg.max_iterations, 50_000)
     self.assertEqual(ppo_cfg.save_interval, 1000)
@@ -1311,6 +1325,57 @@ class TrainingMetricsFileTest(unittest.TestCase):
       text = (Path(tmp) / "training_metrics.csv").read_text(encoding="utf-8")
     self.assertTrue(text.startswith("iteration,episode_length,cumulative_reward\n"))
     self.assertIn("0,12.500000,-3.250000", text)
+
+  def test_effort_ppo_adaptive_learning_rate_respects_custom_bounds(self) -> None:
+    task_id = G1EffortTask(
+      actor_obs="imu_jpos", encoder="ChronoAttn", command_curriculum=False
+    ).task_id
+    cfg = load_env_cfg(task_id)
+    cfg.scene.num_envs = 2
+    rl_cfg = load_rl_cfg(task_id)
+    rl_cfg.num_steps_per_env = 4
+    rl_cfg.algorithm.num_learning_epochs = 4
+    rl_cfg.algorithm.num_mini_batches = 2
+    rl_cfg.algorithm.learning_rate = 1e-5
+    rl_cfg.algorithm.min_learning_rate = 1e-6
+    rl_cfg.algorithm.max_learning_rate = 5e-5
+    rl_cfg.algorithm.desired_kl = 1e-12
+
+    env = ManagerBasedRlEnv(cfg, device="cpu")
+    self.addCleanup(env.close)
+    runner = EffortOnPolicyRunner(RslRlVecEnvWrapper(env), asdict(rl_cfg), log_dir=None)
+    alg = runner.alg
+    self.assertIsInstance(alg, EffortPPO)
+    self.assertEqual(alg.min_learning_rate, 1e-6)
+    self.assertEqual(alg.max_learning_rate, 5e-5)
+
+    def _collect_and_update() -> None:
+      obs = runner.env.get_observations()
+      for _ in range(rl_cfg.num_steps_per_env):
+        with torch.inference_mode():
+          actions = alg.act(obs)
+          obs, rewards, dones, extras = runner.env.step(actions)
+          alg.process_env_step(obs, rewards, dones, extras)
+      with torch.inference_mode():
+        alg.compute_returns(obs)
+      losses = alg.update()
+      self.assertTrue(all(torch.isfinite(torch.tensor(v)) for v in losses.values()))
+
+    # High KL relative to tiny desired_kl drives lr smoothly below 1e-5 to 1e-6.
+    _collect_and_update()
+    self.assertLess(alg.learning_rate, 1e-5)
+    self.assertGreaterEqual(alg.learning_rate, 1e-6)
+    _collect_and_update()
+    self.assertAlmostEqual(alg.learning_rate, 1e-6)
+    self.assertAlmostEqual(alg.optimizer.param_groups[0]["lr"], 1e-6)
+
+    # Low KL relative to large desired_kl recovers lr up to max_learning_rate.
+    alg.desired_kl = 10.0
+    _collect_and_update()
+    self.assertGreater(alg.learning_rate, 1e-6)
+    _collect_and_update()
+    self.assertAlmostEqual(alg.learning_rate, 5e-5)
+    self.assertAlmostEqual(alg.optimizer.param_groups[0]["lr"], 5e-5)
 
 
 if __name__ == "__main__":

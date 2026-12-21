@@ -1,9 +1,9 @@
 """Actor and critic settings for absolute-effort policies."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
-from mjlab.rl import RslRlModelCfg, RslRlOnPolicyRunnerCfg
+from mjlab.rl import RslRlModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
 
 
 @dataclass
@@ -51,6 +51,21 @@ class ChronoCriticModelCfg(_ChronoEncoderCfg, RslRlModelCfg):
 
 
 @dataclass
+class EffortPpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
+  """PPO config exposing configurable adaptive learning-rate bounds."""
+
+  class_name: str = "src.tasks.effort.rl.ppo:EffortPPO"
+  min_learning_rate: float = 1e-5
+  max_learning_rate: float = 1e-2
+
+  def __post_init__(self) -> None:
+    if self.min_learning_rate <= 0.0:
+      raise ValueError("min_learning_rate must be positive.")
+    if self.max_learning_rate < self.min_learning_rate:
+      raise ValueError("max_learning_rate must be >= min_learning_rate.")
+
+
+@dataclass
 class EffortOnPolicyRunnerCfg(RslRlOnPolicyRunnerCfg):
   """Runner config exposing optional torch.compile and critic-only BF16 AMP.
 
@@ -60,6 +75,7 @@ class EffortOnPolicyRunnerCfg(RslRlOnPolicyRunnerCfg):
   and locks RSL-RL's adaptive learning rate at ``1e-5``.
   """
 
+  algorithm: EffortPpoAlgorithmCfg = field(default_factory=EffortPpoAlgorithmCfg)
   torch_compile_mode: (
     Literal["auto", "default", "max-autotune-no-cudagraphs"] | None
   ) = None
