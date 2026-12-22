@@ -24,7 +24,7 @@ def unitree_g1_ppo_runner_cfg(task: G1EffortTask) -> EffortOnPolicyRunnerCfg:
   actor.distribution_cfg = {
     "class_name": "GaussianDistribution",
     "init_std": 1.0,
-    "std_type": "scalar",
+    "std_type": "log" if task.encoder == "ChronoAttn" else "scalar",
     "std_range": (1e-3, 2.0),
   }
   critic: RslRlModelCfg
@@ -54,7 +54,7 @@ def unitree_g1_ppo_runner_cfg(task: G1EffortTask) -> EffortOnPolicyRunnerCfg:
       num_learning_epochs=5,
       num_mini_batches=4,
       learning_rate=1.0e-3,
-      min_learning_rate=1.0e-6 if task.encoder == "ChronoAttn" else 1.0e-5,
+      min_learning_rate=1.0e-5,
       schedule="adaptive",
       gamma=0.99,
       lam=0.95,

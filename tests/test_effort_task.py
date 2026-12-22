@@ -939,19 +939,23 @@ for task_id in sys.argv[1:]:
   def test_ppo_configs_use_effort_initialization_and_chrono_model(self) -> None:
     ppo_cfg = load_rl_cfg(G1_FLAT_MLP)
     chrono_cfg = load_rl_cfg(G1_FLAT_MLP.replace("-H5-MLP-", "-H6-ChronoAttn-"))
-    expected_distribution = {
+    expected_mlp_distribution = {
       "class_name": "GaussianDistribution",
       "init_std": 1.0,
       "std_type": "scalar",
       "std_range": (1e-3, 2.0),
+    }
+    expected_chrono_distribution = {
+      **expected_mlp_distribution,
+      "std_type": "log",
     }
 
     self.assertTrue(ppo_cfg.actor.class_name.endswith(":ResidualMlpModel"))
     self.assertTrue(chrono_cfg.actor.class_name.endswith(":ChronoActorModel"))
     self.assertIs(resolve_callable(ppo_cfg.actor.class_name), ResidualMlpModel)
     self.assertIs(resolve_callable(chrono_cfg.actor.class_name), ChronoActorModel)
-    self.assertEqual(ppo_cfg.actor.distribution_cfg, expected_distribution)
-    self.assertEqual(chrono_cfg.actor.distribution_cfg, expected_distribution)
+    self.assertEqual(ppo_cfg.actor.distribution_cfg, expected_mlp_distribution)
+    self.assertEqual(chrono_cfg.actor.distribution_cfg, expected_chrono_distribution)
     self.assertTrue(ppo_cfg.actor.obs_normalization)
     self.assertTrue(chrono_cfg.actor.obs_normalization)
     self.assertTrue(ppo_cfg.critic.obs_normalization)
@@ -963,7 +967,7 @@ for task_id in sys.argv[1:]:
     self.assertIs(resolve_callable(ppo_cfg.algorithm.class_name), EffortPPO)
     self.assertIs(resolve_callable(chrono_cfg.algorithm.class_name), EffortPPO)
     self.assertEqual(ppo_cfg.algorithm.min_learning_rate, 1e-5)
-    self.assertEqual(chrono_cfg.algorithm.min_learning_rate, 1e-6)
+    self.assertEqual(chrono_cfg.algorithm.min_learning_rate, 1e-5)
     self.assertEqual(chrono_cfg.algorithm.max_learning_rate, 1e-2)
     with self.assertRaises(ValueError):
       EffortPpoAlgorithmCfg(min_learning_rate=0.0)
